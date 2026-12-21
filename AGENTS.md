@@ -44,17 +44,6 @@ Read `README.md` first. It gives the layout, the API and the check commands.
 - Before you rename or remove a public name, search `middleware` and
   `truenas_pyenclosure` for it.
 
-## FreeIPMI
-
-- FreeIPMI has the GPL license and this library has the LGPL license. Do not copy code
-  or tables from FreeIPMI, and do not generate tables from its library.
-- Write the event text from the IPMI 2.0 specification. It does not have to be the same
-  as the text of FreeIPMI, except for the values that `README.md` lists.
-- Do not remove a field that middleware needs for a key of its public API. `README.md`
-  lists these keys.
-- You can run the FreeIPMI tools and compare their output with the output of this
-  library.
-
 ## Tests
 
 - Do not send a command to a real BMC from `pytest`. Use the recorded replies in
