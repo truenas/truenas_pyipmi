@@ -6,8 +6,8 @@ LAN configuration, and it changes the few BMC settings that TrueNAS manages.
 The library sends each request to the kernel through `/dev/ipmi0`. It does not run `ipmitool` or the FreeIPMI tools.
 It uses only the Python standard library and runs only on Linux.
 
-**Status:** this file describes the planned design. No code is in the repository yet, and the last column of the
-layout table gives the order in which the parts are added.
+**Status:** this file describes the planned design. The last column of the layout table gives the order in which the
+parts are added, and only step 1 is in the repository.
 
 ## Scope
 
