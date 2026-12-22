@@ -138,14 +138,17 @@ without a reading.
 
 | Function | Result |
 |----------|--------|
-| `bmc.read_device(fd)` | `DeviceInfo` with the firmware version, the manufacturer and the product |
-| `bmc.read_chassis(fd)` | `ChassisStatus` |
+| `bmc.read_device(fd)` | `DeviceInfo` with the firmware version, the manufacturer number and the product number |
+| `bmc.read_chassis(fd)` | `ChassisStatus` with the power state, the faults, the identify light and the front panel buttons |
 | `bmc.set_identify(fd, enabled)` | `None` |
 | `lan.read_channels(fd)` | `tuple[int, ...]` |
 | `lan.read_config(fd, channel)` | `LanConfig` |
 | `lan.write_config(fd, channel, config)` | `None` |
 | `lan.set_password(fd, user_id, password)` | `None` |
 | `lan.enable_user(fd, user_id)` | `None` |
+
+The state of the identify light and the front panel buttons are optional in the specification. The library gives `None`
+when the BMC does not report them.
 
 ### Fields that middleware needs
 
@@ -157,7 +160,7 @@ so the dataclasses must have the data for each of them.
 | `ipmi.sel.elist` | `id`, `date`, `time`, `name`, `type`, `event_direction`, `event` |
 | `ipmi.sel.info` | `sel_version`, `number_of_log_entries`, `free_space_remaining`, `recent_addition_timestamp`, `recent_erase_timestamp`, `get_sel_allocation_information_command`, `reserve_sel_command`, `partial_add_sel_entry_command`, `delete_sel_command`, `events_dropped_due_to_lack_of_space`, `number_of_possible_allocation_units`, `allocation_unit_size`, `number_of_free_allocation_units`, `largest_free_block`, `maximum_record_size` |
 | `ipmi.sensors.query` | `id`, `name`, `type`, `state`, `reading`, `units`, `lower-non-recoverable`, `lower-critical`, `lower-non-critical`, `upper-non-critical`, `upper-critical`, `upper-non-recoverable`, `event` |
-| `ipmi.chassis.info` | `system_power`, `power_overload`, `interlock`, `power_fault`, `power_control_fault`, `power_restore_policy`, `last_power_event`, `chassis_intrusion`, `front_panel_lockout`, `drive_fault`, `cooling/fan_fault`, `chassis_identify_state` |
+| `ipmi.chassis.info` | `system_power`, `power_overload`, `interlock`, `power_fault`, `power_control_fault`, `power_restore_policy`, `last_power_event`, `chassis_intrusion`, `front_panel_lockout`, `drive_fault`, `cooling/fan_fault`, `chassis_identify_state`. When the BMC reports the front panel buttons, also `power_off_button`, `reset_button`, `diagnostic_interrupt_button`, `standby_button`, `power_off_button_disable`, `reset_button_disable`, `diagnostic_interrupt_button_disable`, `standby_button_disable` |
 | `ipmi.lan.query` | `channel`, `id`, `ip_address_source`, `ip_address`, `mac_address`, `subnet_mask`, `default_gateway_ip_address`, `default_gateway_mac_address`, `backup_gateway_ip_address`, `backup_gateway_mac_address`, `vlan_id`, `vlan_id_enable`, `vlan_priority` |
 | `ipmi.mc.info` | `firmware_revision` and the other keys that `bmc-info --get-device-id` gives |
 
@@ -222,8 +225,8 @@ pytest
 ```
 
 The tests replay recorded replies and need no BMC. `tests/hardware/compare_freeipmi.py` runs as root on a real system
-with FreeIPMI. It compares the log and the sensors with the output of `ipmi-sel` and `ipmi-sensors`, and it only sends
-read commands to the BMC.
+with FreeIPMI. It compares the BMC identity, the chassis status, the sensors and the log with the output of the
+FreeIPMI tools, and it only sends read commands to the BMC.
 
 ## License
 
