@@ -176,6 +176,14 @@ def test_decode_system_event() -> None:
     )
 
 
+def test_decode_does_not_use_the_name_of_a_sensor_of_a_different_controller() -> None:
+    # The controller 0x40 of the R60 has its own sensors for the drive slots, and the BMC also has a sensor 1.
+    events = [item for item in decode_platform("r60").values() if item.sensor_type_name == "Drive Slot"]
+    assert {item.sensor_name for item in events} == {f"Sensor #{number}" for number in range(1, 13)}
+    sensors = [record for data in platforms.load("r60").sdr if (record := parse_record(data))]
+    assert next(record.name for record in sensors if record.sensor_number == 1) == "CPU0_TEMP"
+
+
 def decode(data: str, sensors: tuple[SensorRecord, ...] = (), timestamp: int = 1_793_145_726) -> SelEvent:
     return decode_record(SelRecord(event(7, timestamp, data)), sensors)
 

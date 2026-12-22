@@ -75,7 +75,7 @@ truenas_pyipmi/
         user.py          password and state of a BMC user
 tests/
     conftest.py          replays recorded BMC replies
-    fixtures/            one directory of recorded replies for each platform
+    fixtures/            one file of recorded replies for each platform
     hardware/            read-only checks that run on a real system
 debian/
 ```
@@ -224,6 +224,8 @@ with open_bmc() as fd:
 - A BMC reports 65535 free bytes in the log when it has that many or more.
 - A BMC can overwrite the oldest records of a full log. The number of entries then stays the same when a new record
   arrives.
+- An event in the log can come from a controller other than the BMC, and this controller can use the same sensor numbers.
+  The library gives such an event the name of a sensor only when the sensor belongs to the same controller.
 - A BMC can restart its network after a change of the VLAN, and it then reports zeros for its IP address. The library
   waits until this ends before it writes an address.
 - Bit 15 of the state of a sensor is reserved, and some BMCs set it. The library ignores it.

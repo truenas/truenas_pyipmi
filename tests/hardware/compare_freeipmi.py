@@ -6,6 +6,7 @@ import sys
 import time
 
 from truenas_pyipmi import bmc, lan, sdr, sel, sensors
+from truenas_pyipmi.constants import BMC_ADDRESS
 from truenas_pyipmi.sel.records import SYSTEM_EVENT_RECORD
 from truenas_pyipmi.transport import open_bmc
 
@@ -301,7 +302,9 @@ def compare_log(fd: int) -> int:
             continue
         item = sel.decode_record(record, sensor_records)
         record_id, date, clock, name, kind, direction, text = line.split(",", 6)
-        theirs = (record_id, name, TYPE_NAMES.get(kind, kind), direction)
+        # FreeIPMI can use the name of a BMC sensor with the same number for the event of a different controller.
+        their_name = name if record.data[7] == BMC_ADDRESS else item.sensor_name
+        theirs = (record_id, their_name, TYPE_NAMES.get(kind, kind), direction)
         ours = (
             str(item.record_id),
             item.sensor_name,
