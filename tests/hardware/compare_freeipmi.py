@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from truenas_pyipmi import bmc, sdr, sel, sensors
+from truenas_pyipmi import bmc, lan, sdr, sel, sensors
 from truenas_pyipmi.sel.records import SYSTEM_EVENT_RECORD
 from truenas_pyipmi.transport import open_bmc
 
@@ -60,6 +60,13 @@ POWER_EVENTS = (
     (bmc.PowerEvent.POWER_FAULT, "power down due to power fault"),
     (bmc.PowerEvent.ON_BY_IPMI, "power on via ipmi command"),
 )
+IP_SOURCES = {
+    lan.IpSource.UNSPECIFIED: "Unspecified",
+    lan.IpSource.STATIC: "Static",
+    lan.IpSource.DHCP: "Use_DHCP",
+    lan.IpSource.BIOS: "Use_BIOS",
+    lan.IpSource.OTHER: "Use_Others",
+}
 IDENTIFY_STATES = {
     bmc.IdentifyState.OFF: "off",
     bmc.IdentifyState.TIMED: "Timed on",
@@ -152,6 +159,67 @@ def compare_bmc(fd: int) -> int:
         print("DIFFERENT", name, ours.get(name), theirs.get(name))
     print(f"{len(ours)} BMC fields, {len(different)} differ, read {our_time:.3f} s, tools {tool_time:.2f} s")
     return len(different)
+
+
+def tool_channels() -> tuple[int, ...]:
+    lines = subprocess.run(("bmc-info", "--get-channel-info"), capture_output=True, text=True, check=True).stdout
+    channels = []
+    number = -1
+    for line in lines.splitlines():
+        name, _, value = line.partition(":")
+        if name.strip() == "Channel Number":
+            number = int(value)
+        elif name.strip() == "Medium Type" and value.strip() == "802.3 LAN":
+            channels.append(number)
+    return tuple(channels)
+
+
+def tool_config(channel: int) -> dict[str, str]:
+    section = "Lan_Conf" if channel == 1 else f"Lan_Conf_Channel_{channel}"
+    # On an F60 this gives the correct output and the exit status 1.
+    command = ("ipmi-config", "--checkout", f"--section={section}", "--verbose")
+    lines = subprocess.run(command, capture_output=True, text=True).stdout.splitlines()
+    pairs = (line.split() for line in lines if line.startswith("\t") and not line.startswith("\t#"))
+    return {pair[0]: pair[1] for pair in pairs}
+
+
+def config_fields(config: lan.LanConfig) -> dict[str, str]:
+    values = {
+        "IP_Address_Source": None if config.ip_source is None else IP_SOURCES[config.ip_source],
+        "IP_Address": config.ip_address,
+        "MAC_Address": config.mac_address.upper(),
+        "Subnet_Mask": config.subnet_mask,
+        "Default_Gateway_IP_Address": config.default_gateway,
+        "Default_Gateway_MAC_Address": config.default_gateway_mac and config.default_gateway_mac.upper(),
+        "Backup_Gateway_IP_Address": config.backup_gateway,
+        "Backup_Gateway_MAC_Address": config.backup_gateway_mac and config.backup_gateway_mac.upper(),
+        "Vlan_id": config.vlan_id,
+        "Vlan_Id_Enable": None if config.vlan_enabled is None else "Yes" if config.vlan_enabled else "No",
+        "Vlan_Priority": config.vlan_priority,
+    }
+    return {name: str(value) for name, value in values.items() if value is not None}
+
+
+def compare_lan(fd: int) -> int:
+    """Print the differences with `bmc-info` and `ipmi-config` and return the number of differences."""
+    start = time.monotonic()
+    ours = {channel: config_fields(lan.read_config(fd, channel)) for channel in lan.read_channels(fd)}
+    our_time = time.monotonic() - start
+    start = time.monotonic()
+    theirs = {channel: tool_config(channel) for channel in tool_channels()}
+    tool_time = time.monotonic() - start
+    if ours.keys() != theirs.keys():
+        print("DIFFERENT channels", tuple(ours), tuple(theirs))
+        return 1
+    bad = 0
+    for channel, fields in ours.items():
+        for name in sorted(fields.keys() | theirs[channel].keys()):
+            if fields.get(name) != theirs[channel].get(name):
+                bad += 1
+                print("DIFFERENT channel", channel, name, fields.get(name), theirs[channel].get(name))
+    print(f"LAN channels {tuple(ours)}, {sum(map(len, ours.values()))} fields, {bad} differ,", end=" ")
+    print(f"read {our_time:.3f} s, tools {tool_time:.2f} s")
+    return bad
 
 
 def compare_sensors(fd: int) -> int:
@@ -257,7 +325,7 @@ def compare_log(fd: int) -> int:
 
 if __name__ == "__main__":
     with open_bmc() as device:
-        failed = compare_bmc(device) + compare_sensors(device)
+        failed = compare_bmc(device) + compare_lan(device) + compare_sensors(device)
         if "--sensors" not in sys.argv:
             failed += compare_log(device)
     sys.exit(1 if failed else 0)

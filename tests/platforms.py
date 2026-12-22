@@ -15,6 +15,10 @@ class Platform:
 
     device: bytes
     chassis: bytes
+    # The replies with the completion code for each channel number.
+    channels: tuple[bytes, ...]
+    # The parameters of LAN channel 1 without the revision.
+    lan: dict[int, bytes]
     sel_info: bytes
     sel_allocation: bytes
     sdr: tuple[bytes, ...]
@@ -26,6 +30,8 @@ def load(name: str) -> Platform:
     return Platform(
         device=bytes.fromhex(data["device"]),
         chassis=bytes.fromhex(data["chassis"]),
+        channels=tuple(map(bytes.fromhex, data["channels"])),
+        lan={int(number): bytes.fromhex(value) for number, value in data["lan"].items()},
         sel_info=bytes.fromhex(data["sel_info"]),
         sel_allocation=bytes.fromhex(data["sel_allocation"]),
         sdr=tuple(map(bytes.fromhex, data["sdr"])),

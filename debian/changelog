@@ -9,5 +9,7 @@ truenas-pyipmi (0.1.0-0~truenas+1) unstable; urgency=medium
   * Add the sensors package, which reads the sensors and their thresholds.
   * Add the bmc package, which reads the BMC identity and the chassis status
     and changes the identify light.
+  * Add the lan package, which reads and changes the LAN configuration and
+    changes the password of a BMC user.
 
  -- caleb <yocalebo@gmail.com>  Mon, 21 Dec 2026 00:00:00 +0000
