@@ -6,18 +6,10 @@ LAN configuration, and it changes the few BMC settings that TrueNAS manages.
 The library sends each request to the kernel through `/dev/ipmi0`. It does not run `ipmitool` or the FreeIPMI tools.
 It uses only the Python standard library and runs only on Linux.
 
-**Status:** this file describes the planned design. The last column of the layout table gives the order in which the
-parts are added, and only step 1 is in the repository.
-
 ## Scope
 
-The library sends requests, reads replies and decodes them into dataclasses.
-
-These things stay outside the library:
-
-- Middleware keeps the alert rules, the caches, the schedules, the HA logic and the format of the public API.
-- `truenas_pyenclosure` keeps the map from drive slots to LED commands. It calls `send_command`.
-- The library does not connect to a BMC over the network.
+The library sends requests, reads replies and decodes them into dataclasses. It does not connect to a BMC over the
+network.
 
 ## Requirements
 
@@ -27,17 +19,17 @@ These things stay outside the library:
 
 ## Layout
 
-| Module or package | Contents | Step |
-|-------------------|----------|------|
-| `truenas_pyipmi.constants` | ioctl numbers, network functions, commands and completion codes | 1 |
-| `truenas_pyipmi.errors` | The errors that the library raises | 1 |
-| `truenas_pyipmi.transport` | Open the device and send one request | 1 |
-| `truenas_pyipmi.sdr` | Sensor data records, which give the name, the type and the conversion factors of each sensor | 2 |
-| `truenas_pyipmi.events` | Text for the sensor types and the event codes | 2 |
-| `truenas_pyipmi.sel` | Read, refresh, decode and clear the system event log | 2 |
-| `truenas_pyipmi.sensors` | Sensor readings, thresholds and states | 3 |
-| `truenas_pyipmi.bmc` | BMC identity, chassis status and the identify light | 4 |
-| `truenas_pyipmi.lan` | LAN channels, LAN configuration and the BMC user | 4 |
+| Module or package | Contents |
+|-------------------|----------|
+| `truenas_pyipmi.constants` | ioctl numbers, network functions, commands and completion codes |
+| `truenas_pyipmi.errors` | The errors that the library raises |
+| `truenas_pyipmi.transport` | Open the device and send one request |
+| `truenas_pyipmi.sdr` | Sensor data records, which give the name, the type and the conversion factors of each sensor |
+| `truenas_pyipmi.events` | Text for the sensor types and the event codes |
+| `truenas_pyipmi.sel` | Read, refresh, decode and clear the system event log |
+| `truenas_pyipmi.sensors` | Sensor readings, thresholds and states |
+| `truenas_pyipmi.bmc` | BMC identity, chassis status and the identify light |
+| `truenas_pyipmi.lan` | LAN channels, LAN configuration and the BMC user |
 
 A package is added when its first module is added.
 
