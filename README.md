@@ -24,6 +24,7 @@ network.
 | `truenas_pyipmi.constants` | ioctl numbers, network functions, commands and completion codes |
 | `truenas_pyipmi.errors` | The errors that the library raises |
 | `truenas_pyipmi.transport` | Open the device and send one request |
+| `truenas_pyipmi.timestamps` | Convert the time of the BMC clock |
 | `truenas_pyipmi.sdr` | Sensor data records, which give the name, the type and the conversion factors of each sensor |
 | `truenas_pyipmi.events` | Text for the sensor types and the event codes |
 | `truenas_pyipmi.sel` | Read, refresh, decode and clear the system event log |
@@ -105,8 +106,8 @@ same time, because one thread could then take the reply of the other. Each threa
 
 A BMC sends the log one record at a time, so a full read of a large log can take more than half a minute.
 `refresh_records` first reads the last known record and the first record. It returns the same tuple when nothing
-changed, and it reads only the new records when the log grew. It reads the full log again when the log was cleared or when the last known
-record is gone.
+changed, and it reads only the new records when the log grew. It reads the full log again when the log was cleared or
+when the last known record is gone.
 
 `SelEvent` has the codes of the sensor type, the event type and the offset. Compare events with these codes and not
 with the texts, because the texts can change.
@@ -122,9 +123,16 @@ times.
 | `sensors.read_thresholds(fd, sensor_records)` | `Mapping[int, Thresholds]` by record ID |
 | `sensors.read_sensors(fd, sensor_records)` | `tuple[SensorReading, ...]` |
 
-`SensorReading` has the reading as a `float`, or `None` when the sensor has no reading. It also has the unit, the
-state and the active events. The sensor records and the thresholds seldom change, so the caller reads them one time
-and keeps them.
+`SensorReading` has the reading as a `float`, or `None` when the sensor gives no number. It also has the unit, the
+state, the active events and one status bit for each event. The status is `None` when the sensor has no reading at all.
+The sensor records and the thresholds seldom change, so the caller reads them one time and keeps them.
+
+The state is nominal, warning or critical, or `None` when it is not known. A sensor that is past a non-critical
+threshold is a warning. The specification does not give a state to the events of other sensors, so the tables in
+`sensors/state.py` do this.
+
+The library does not read a sensor that belongs to a controller other than the BMC. Such a sensor is in the result
+without a reading.
 
 ### BMC and LAN
 
@@ -214,7 +222,8 @@ pytest
 ```
 
 The tests replay recorded replies and need no BMC. `tests/hardware/compare_freeipmi.py` runs as root on a real system
-with FreeIPMI. It compares the log with the output of `ipmi-sel`, and it only sends read commands to the BMC.
+with FreeIPMI. It compares the log and the sensors with the output of `ipmi-sel` and `ipmi-sensors`, and it only sends
+read commands to the BMC.
 
 ## License
 

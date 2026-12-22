@@ -44,6 +44,7 @@ class SensorRecord:
     share_count: int
     name_letters: bool
     name_offset: int
+    thresholds_readable: bool
     unit: str | None
     conversion: Conversion | None
 
@@ -124,6 +125,8 @@ def parse_record(data: bytes) -> SensorRecord | None:
         share_count=max(sharing[0] & 0x0F, 1),
         name_letters=sharing[0] >> 4 & 3 == 1,
         name_offset=sharing[1] & 0x7F,
+        # IPMI 2.0 table 43-1, byte 12. A record of type 03h has no such byte.
+        thresholds_readable=record_type != EVENT_ONLY_RECORD and data[11] >> 2 & 3 in (1, 2),
         unit=None if record_type == EVENT_ONLY_RECORD else unit_text(data[20], data[21], data[22]),
         conversion=conversion,
     )
