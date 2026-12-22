@@ -5,6 +5,7 @@ from truenas_pyipmi.constants import (
     CMD_GET_CHANNEL_INFO,
     CMD_SET_CHANNEL_ACCESS,
     NETFN_APP,
+    NOT_READY_CODES,
 )
 from truenas_pyipmi.errors import CompletionError, ReplyError
 from truenas_pyipmi.transport import send_command
@@ -37,7 +38,9 @@ def read_channels(fd: int) -> tuple[int, ...]:
     for channel in CHANNELS:
         try:
             reply = send_command(fd, NETFN_APP, CMD_GET_CHANNEL_INFO, bytes([channel]))
-        except CompletionError:
+        except CompletionError as error:
+            if error.code in NOT_READY_CODES:
+                raise
             # A BMC refuses the number of a channel that it does not have.
             continue
         if len(reply) < 2:

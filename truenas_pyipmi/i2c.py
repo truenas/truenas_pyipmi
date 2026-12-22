@@ -6,11 +6,21 @@ from truenas_pyipmi.constants import CMD_MASTER_WRITE_READ, NETFN_APP
 from truenas_pyipmi.errors import BmcTimeoutError, CompletionError, ReplyError
 from truenas_pyipmi.transport import send_command
 
-__all__ = ("STORE_ATTEMPTS", "STORE_TIMEOUT", "read_register", "store_register", "transfer", "write_register")
+__all__ = (
+    "REFUSAL_DELAY",
+    "STORE_ATTEMPTS",
+    "STORE_TIMEOUT",
+    "read_register",
+    "store_register",
+    "transfer",
+    "write_register",
+)
 
 STORE_ATTEMPTS = 5
 # The LED controller of an R30 gives the old value of a register for up to 16 milliseconds after a write.
 STORE_TIMEOUT = 0.2
+# IPMI 2.0 table 22-14 has a code for a bus that a different device uses, so give that device time to finish.
+REFUSAL_DELAY = 0.1
 
 
 def transfer(
@@ -54,4 +64,5 @@ def store_register(fd: int, bus: int, address: int, register: int, value: int) -
                     return
         except CompletionError as error:
             refused = error
+            time.sleep(REFUSAL_DELAY)
     raise BmcTimeoutError(f"The I2C device {address:#04x} did not store register {register:#04x}") from refused

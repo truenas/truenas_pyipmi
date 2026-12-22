@@ -3,7 +3,10 @@ from __future__ import annotations
 __all__ = (
     "BMC_ADDRESS",
     "CC_BUSY",
+    "CC_BUS_ERROR",
     "CC_ERASE_IN_PROGRESS",
+    "CC_FIRMWARE_UPDATE",
+    "CC_INITIALIZING",
     "CC_INSUFFICIENT_PRIVILEGE",
     "CC_INVALID_DATA",
     "CC_NOT_PRESENT",
@@ -42,6 +45,7 @@ __all__ = (
     "NETFN_SENSOR",
     "NETFN_STORAGE",
     "NETFN_TRANSPORT",
+    "NOT_READY_CODES",
 )
 
 # include/uapi/linux/ipmi.h
@@ -54,15 +58,21 @@ IPMICTL_RECEIVE_MSG_TRUNC = 0xC030690B
 # include/uapi/linux/ipmi_msgdefs.h
 IPMI_MAX_MSG_LENGTH = 272
 
-# IPMI 2.0 table 5-2 and table 31-2
+# IPMI 2.0 table 5-2 and table 31-2, and include/uapi/linux/ipmi_msgdefs.h for CC_BUS_ERROR
 CC_ERASE_IN_PROGRESS = 0x81
+CC_BUS_ERROR = 0x82
 CC_BUSY = 0xC0
 CC_TIMEOUT = 0xC3
 CC_RESERVATION_CANCELED = 0xC5
 CC_NOT_PRESENT = 0xCB
 CC_INVALID_DATA = 0xCC
+CC_FIRMWARE_UPDATE = 0xD1
+CC_INITIALIZING = 0xD2
 CC_INSUFFICIENT_PRIVILEGE = 0xD4
 CC_UNSPECIFIED = 0xFF
+# A read that gives one of these codes does not tell if the BMC has the value. The kernel gives CC_BUS_ERROR for a BMC
+# that does not answer. CC_UNSPECIFIED is not here, because a BMC can also give it for a value that it does not have.
+NOT_READY_CODES = frozenset({CC_BUS_ERROR, CC_BUSY, CC_TIMEOUT, CC_FIRMWARE_UPDATE, CC_INITIALIZING})
 
 # IPMI 2.0 table 5-1 and appendix G
 NETFN_CHASSIS = 0x00

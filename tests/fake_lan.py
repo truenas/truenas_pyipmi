@@ -16,6 +16,12 @@ class FakeLan:
         self.progress: list[int] = []
         # The completion codes that the next writes of a parameter give.
         self.refusals: dict[int, list[int]] = {}
+        # The completion codes that the next reads of a parameter give. The BMC does not reply for `None`.
+        self.read_refusals: dict[int, list[int | None]] = {}
+        # The BMC does not reply to the optional commit.
+        self.silent_commit = False
+        # The BMC clears the VLAN ID when the VLAN is off.
+        self.clears_vlan_id = False
         # Bits that the BMC does not store.
         self.dropped: dict[int, int] = {}
         self.delay = 0
@@ -27,7 +33,7 @@ class FakeLan:
         self.access_writes: list[bytes] = []
         bmc.handler = self.handle
 
-    def handle(self, netfn: int, command: int, data: bytes) -> bytes:
+    def handle(self, netfn: int, command: int, data: bytes) -> bytes | None:
         match netfn, command:
             case 0x0C, 0x01:
                 return self.write(data[0], data[1], data[2:])
@@ -41,10 +47,13 @@ class FakeLan:
                 return b"\0"
         return b"\xc1"
 
-    def write(self, channel: int, parameter: int, data: bytes) -> bytes:
+    def write(self, channel: int, parameter: int, data: bytes) -> bytes | None:
         assert channel == 1
         if parameter == 0:
             self.progress.append(data[0])
+            if self.silent_commit and data[0] == 2:
+                time.sleep(10)
+                return None
             # Many BMCs do not have the optional commit.
             return b"\xcc" if data[0] == 2 else b"\0"
         self.writes.append((parameter, data))
@@ -58,11 +67,18 @@ class FakeLan:
         else:
             code = 0
         data = bytes(value & ~self.dropped.get(parameter, 0) for value in data)
+        if parameter == 20 and self.clears_vlan_id and not data[1] & 0x80:
+            data = bytes(2)
         self.pending[parameter] = (self.delay, data)
         return bytes([code])
 
-    def read(self, channel: int, parameter: int) -> bytes:
+    def read(self, channel: int, parameter: int) -> bytes | None:
         assert channel == 1
+        if codes := self.read_refusals.get(parameter):
+            if (code := codes.pop(0)) is not None:
+                return bytes([code])
+            time.sleep(10)
+            return None
         if parameter in self.pending:
             count, data = self.pending.pop(parameter)
             if count:

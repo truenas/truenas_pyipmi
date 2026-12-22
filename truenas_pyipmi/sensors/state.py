@@ -15,6 +15,7 @@ __all__ = (
     "ThresholdStatus",
     "discrete_events",
     "discrete_state",
+    "possible_states",
     "status_events",
     "status_state",
     "threshold_events",
@@ -116,6 +117,18 @@ def threshold_events(status: int) -> list[tuple[str, State]]:
 def discrete_events(sensor_type: int, event_type: int, status: int) -> list[tuple[int, str | None]]:
     """Return the offset and the text of each active event of a discrete sensor."""
     return [(offset, event_text(sensor_type, event_type, offset)) for offset in range(15) if status >> offset & 1]
+
+
+def possible_states(sensor_type: int, event_type: int, readable_states: int) -> int:
+    """Return the bits of the status of a discrete sensor that can have a meaning.
+
+    A record can leave out a state that its sensor has, so this also has each event that the specification has. The
+    specification does not have the events of an OEM event type, so all their bits stay.
+    """
+    if event_type in OEM_EVENT_TYPES:
+        return 0x7FFF
+    events = discrete_events(sensor_type, event_type, 0x7FFF)
+    return readable_states | sum(1 << offset for offset, text in events if text)
 
 
 def discrete_state(sensor_type: int, event_type: int, offset: int) -> State:

@@ -122,6 +122,44 @@ def test_clear_log_raises_when_the_erase_does_not_complete(storage: FakeStorage)
         clear_log(storage.bmc.fd, timeout=0.25)
 
 
+@pytest.mark.parametrize("command", [0x40, 0x42, 0x47])
+@pytest.mark.parametrize("code", [0x81, 0xC0, 0xC3])
+def test_clear_log_waits_while_the_bmc_is_not_ready(storage: FakeStorage, clock: None, command: int, code: int) -> None:
+    storage.refusals[command] = [code] * 3
+    clear_log(storage.bmc.fd)
+    assert storage.sel == []
+    assert storage.erasing == -1
+
+
+def test_clear_log_continues_when_the_bmc_is_busy_after_the_start(storage: FakeStorage, clock: None) -> None:
+    handle = storage.handle
+
+    def busy_after_start(netfn: int, command: int, data: bytes) -> bytes:
+        reply = handle(netfn, command, data)
+        if data[-1:] == b"\xaa":
+            storage.refusals = {0x42: [0xC0], 0x47: [0xC0]}
+        return reply
+
+    storage.bmc.handler = busy_after_start
+    clear_log(storage.bmc.fd)
+    assert storage.erasing == -1
+
+
+def test_clear_log_raises_when_the_bmc_refuses(storage: FakeStorage, clock: None) -> None:
+    storage.refusals[0x47] = [0xD4]
+    with pytest.raises(CompletionError):
+        clear_log(storage.bmc.fd)
+
+
+def test_clear_log_waits_for_a_slow_start_of_the_erase(storage: FakeStorage, clock: None) -> None:
+    storage.erase_time = 12
+    clear_log(storage.bmc.fd)
+    assert storage.erasing == -1
+    storage.erasing = None
+    with pytest.raises(BmcTimeoutError):
+        clear_log(storage.bmc.fd, timeout=11)
+
+
 def test_read_info(bmc: FakeBmc) -> None:
     bmc.replies[(0x0A, 0x40, b"")] = b"\0" + platforms.load("r20").sel_info
     info = read_info(bmc.fd)

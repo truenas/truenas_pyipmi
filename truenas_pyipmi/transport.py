@@ -128,7 +128,8 @@ def send_command(fd: int, netfn: int, command: int, data: bytes = b"", *, timeou
         if reply[0] != 0:
             raise CompletionError(netfn, command, reply[0])
         return reply[1:]
-    raise BmcTimeoutError(f"The BMC did not reply to command {command:#04x} of netfn {netfn:#04x} in {timeout} seconds")
+    request_text = f"command {command:#04x} of netfn {netfn:#04x}"
+    raise BmcTimeoutError(f"The BMC did not reply to {request_text} in {timeout:.1f} seconds")
 
 
 def receive_message(fd: int) -> tuple[int | None, bytes]:

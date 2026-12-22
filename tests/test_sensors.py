@@ -76,6 +76,26 @@ def test_read_discrete_sensor_that_has_conversion_factors(bmc: FakeBmc) -> None:
     assert (reading.value, reading.state) == (None, State.NOMINAL)
 
 
+@pytest.mark.parametrize("platform", ["m30", "h30", "r20"])
+def test_read_drops_the_states_that_the_battery_does_not_have(bmc: FakeBmc, platform: str) -> None:
+    battery = record("VBAT", platform)
+    assert battery.readable_states == 0x0007
+    reading = read(bmc, battery, b"\0\0\xc0\x04\xff")
+    assert (reading.status, reading.state, reading.events) == (0x04, State.NOMINAL, ("Battery presence detected",))
+    assert read(bmc, battery, b"\0\0\xc0\x02\xff").state == State.CRITICAL
+
+
+def test_read_keeps_a_known_state_that_the_record_leaves_out(bmc: FakeBmc) -> None:
+    supply = replace(record("PS2 Status"), readable_states=0)
+    reading = read(bmc, supply, b"\0\0\xc0\x09\xff")
+    assert (reading.status, reading.state) == (0x09, State.CRITICAL)
+
+
+def test_read_keeps_each_bit_of_an_oem_state(bmc: FakeBmc) -> None:
+    fault = replace(record("PSU2_FAULT_SEN", "f60"), readable_states=0)
+    assert read(bmc, fault, b"\0\0\xc0\x80\x40").status == 0x4080
+
+
 @pytest.mark.parametrize("flags", [0xE0, 0x80, 0x00])
 def test_read_sensor_that_has_no_reading(bmc: FakeBmc, flags: int) -> None:
     reading = read(bmc, record("FAN3"), bytes([0, 0x4A, flags, 0xC3]))
@@ -153,9 +173,10 @@ def test_read_thresholds_that_the_bmc_refuses(bmc: FakeBmc) -> None:
     request = (0x04, 0x27, bytes([fan.sensor_number]))
     bmc.replies[request] = b"\xcb"
     assert read_thresholds(bmc.fd, [fan]) == {}
-    bmc.replies[request] = b"\xc0"
-    with pytest.raises(CompletionError):
-        read_thresholds(bmc.fd, [fan])
+    for code in (0x82, 0xC0, 0xC3):
+        bmc.replies[request] = bytes([code])
+        with pytest.raises(CompletionError):
+            read_thresholds(bmc.fd, [fan])
     bmc.replies[request] = b"\0\x3f\1\2"
     with pytest.raises(ReplyError):
         read_thresholds(bmc.fd, [fan])
