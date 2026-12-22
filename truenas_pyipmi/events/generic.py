@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from types import MappingProxyType
+
+__all__ = ("GENERIC_EVENTS", "SEVERITY_EVENT_TYPE", "THRESHOLD_EVENT_TYPE")
+
+THRESHOLD_EVENT_TYPE = 0x01
+SEVERITY_EVENT_TYPE = 0x07
+
+# IPMI 2.0 table 42-2. The key is the event type and the position in the tuple is the offset.
+GENERIC_EVENTS = MappingProxyType(
+    {
+        THRESHOLD_EVENT_TYPE: (
+            "Lower Non-critical - going low",
+            "Lower Non-critical - going high",
+            "Lower Critical - going low",
+            "Lower Critical - going high",
+            "Lower Non-recoverable - going low",
+            "Lower Non-recoverable - going high",
+            "Upper Non-critical - going low",
+            "Upper Non-critical - going high",
+            "Upper Critical - going low",
+            "Upper Critical - going high",
+            "Upper Non-recoverable - going low",
+            "Upper Non-recoverable - going high",
+        ),
+        0x02: ("Transition to Idle", "Transition to Active", "Transition to Busy"),
+        0x03: ("State Deasserted", "State Asserted"),
+        0x04: ("Predictive Failure deasserted", "Predictive Failure asserted"),
+        0x05: ("Limit Not Exceeded", "Limit Exceeded"),
+        0x06: ("Performance Met", "Performance Lags"),
+        SEVERITY_EVENT_TYPE: (
+            "Transition to OK",
+            "Transition to Non-critical from OK",
+            "Transition to Critical from less severe",
+            "Transition to Non-recoverable from less severe",
+            "Transition to Non-critical from more severe",
+            "Transition to Critical from Non-recoverable",
+            "Transition to Non-recoverable",
+            "Monitor",
+            "Informational",
+        ),
+        0x08: ("Device Removed/Device Absent", "Device Inserted/Device Present"),
+        0x09: ("Device Disabled", "Device Enabled"),
+        0x0A: (
+            "Transition to Running",
+            "Transition to In Test",
+            "Transition to Power Off",
+            "Transition to On Line",
+            "Transition to Off Line",
+            "Transition to Off Duty",
+            "Transition to Degraded",
+            "Transition to Power Save",
+            "Install Error",
+        ),
+        0x0B: (
+            "Fully Redundant",
+            "Redundancy Lost",
+            "Redundancy Degraded",
+            "Non-redundant: Sufficient Resources from Redundant",
+            "Non-redundant: Sufficient Resources from Insufficient Resources",
+            "Non-redundant: Insufficient Resources",
+            "Redundancy Degraded from Fully Redundant",
+            "Redundancy Degraded from Non-redundant",
+        ),
+        0x0C: ("D0 Power State", "D1 Power State", "D2 Power State", "D3 Power State"),
+    }
+)
