@@ -13,6 +13,8 @@ NAMES = ("f60", "h30", "m30", "r20", "v160")
 class Platform:
     """The replies that the BMC of a TrueNAS system gave."""
 
+    device: bytes
+    chassis: bytes
     sel_info: bytes
     sel_allocation: bytes
     sdr: tuple[bytes, ...]
@@ -22,6 +24,8 @@ class Platform:
 def load(name: str) -> Platform:
     data = json.loads((Path(__file__).parent / "fixtures" / f"{name}.json").read_text())
     return Platform(
+        device=bytes.fromhex(data["device"]),
+        chassis=bytes.fromhex(data["chassis"]),
         sel_info=bytes.fromhex(data["sel_info"]),
         sel_allocation=bytes.fromhex(data["sel_allocation"]),
         sdr=tuple(map(bytes.fromhex, data["sdr"])),

@@ -7,5 +7,7 @@ truenas-pyipmi (0.1.0-0~truenas+1) unstable; urgency=medium
   * Add the sel package, which reads, refreshes, decodes and clears the
     system event log.
   * Add the sensors package, which reads the sensors and their thresholds.
+  * Add the bmc package, which reads the BMC identity and the chassis status
+    and changes the identify light.
 
  -- caleb <yocalebo@gmail.com>  Mon, 21 Dec 2026 00:00:00 +0000

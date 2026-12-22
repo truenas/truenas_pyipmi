@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from truenas_pyipmi import sdr, sel, sensors
+from truenas_pyipmi import bmc, sdr, sel, sensors
 from truenas_pyipmi.sel.records import SYSTEM_EVENT_RECORD
 from truenas_pyipmi.transport import open_bmc
 
@@ -44,6 +44,114 @@ def close(first: float | None, second: float | None) -> bool:
     if first is None or second is None:
         return first is second
     return abs(first - second) < 0.0101
+
+
+RESTORE_POLICIES = {
+    bmc.RestorePolicy.STAY_OFF: "Always off",
+    bmc.RestorePolicy.PREVIOUS_STATE: "Restore",
+    bmc.RestorePolicy.POWER_ON: "Always on",
+    bmc.RestorePolicy.UNKNOWN: "unknown",
+}
+# FreeIPMI shows only the first of these events that is set.
+POWER_EVENTS = (
+    (bmc.PowerEvent.AC_FAILED, "ac failed"),
+    (bmc.PowerEvent.OVERLOAD, "power down due to power overload"),
+    (bmc.PowerEvent.INTERLOCK, "power down due to Activation of interlock switch"),
+    (bmc.PowerEvent.POWER_FAULT, "power down due to power fault"),
+    (bmc.PowerEvent.ON_BY_IPMI, "power on via ipmi command"),
+)
+IDENTIFY_STATES = {
+    bmc.IdentifyState.OFF: "off",
+    bmc.IdentifyState.TIMED: "Timed on",
+    bmc.IdentifyState.ON: "Indefinite on",
+}
+
+
+def run_tool(*command: str) -> dict[str, str]:
+    """Run a FreeIPMI tool that prints one name and value on each line."""
+    lines = subprocess.run(command, capture_output=True, text=True, check=True).stdout.splitlines()
+    pairs = (line.split(":", 1) for line in lines if line.strip())
+    return {name.strip(): value.strip() for name, value in pairs}
+
+
+def device_fields(info: bmc.DeviceInfo) -> dict[str, str]:
+    support = {
+        "Sensor Device": bmc.DeviceSupport.SENSORS,
+        "SDR Repository Device": bmc.DeviceSupport.SDR_REPOSITORY,
+        "SEL Device": bmc.DeviceSupport.SEL,
+        "FRU Inventory Device": bmc.DeviceSupport.FRU_INVENTORY,
+        "IPMB Event Receiver": bmc.DeviceSupport.IPMB_EVENT_RECEIVER,
+        "IPMB Event Generator": bmc.DeviceSupport.IPMB_EVENT_GENERATOR,
+        "Bridge": bmc.DeviceSupport.BRIDGE,
+        "Chassis Device": bmc.DeviceSupport.CHASSIS,
+    }
+    fields = {
+        "Device ID": str(info.device_id),
+        "Device Revision": str(info.device_revision),
+        "Device SDRs": "supported" if info.device_sdrs else "unsupported",
+        "Firmware Revision": info.firmware_version,
+        "Device Available": "yes" if info.available else "no",
+        "IPMI Version": info.ipmi_version,
+        "Manufacturer ID": str(info.manufacturer_id),
+        "Product ID": str(info.product_id),
+    }
+    fields |= {name: "supported" if flag in info.support else "unsupported" for name, flag in support.items()}
+    if info.auxiliary_firmware is not None:
+        # FreeIPMI shows these bytes in the opposite order.
+        fields["Auxiliary Firmware Revision Information"] = f"{info.auxiliary_firmware[::-1].hex().upper()}h"
+    return fields
+
+
+def chassis_fields(status: bmc.ChassisStatus) -> dict[str, str]:
+    def fault(value: bool) -> str:
+        return "true" if value else "false"
+
+    def active(value: bool) -> str:
+        return "active" if value else "inactive"
+
+    fields = {
+        "System Power": "on" if status.power_on else "off",
+        "Power overload": fault(status.power_overload),
+        "Interlock": active(status.interlock),
+        "Power fault": fault(status.power_fault),
+        "Power control fault": fault(status.power_control_fault),
+        "Power restore policy": RESTORE_POLICIES[status.restore_policy],
+        "Last Power Event": next((text for flag, text in POWER_EVENTS if flag in status.last_power_event), "unknown"),
+        "Chassis intrusion": active(status.intrusion),
+        "Front panel lockout": active(status.front_panel_lockout),
+        "Drive Fault": fault(status.drive_fault),
+        "Cooling/fan fault": fault(status.fan_fault),
+    }
+    if status.identify is not None:
+        fields["Chassis Identify state"] = IDENTIFY_STATES[status.identify]
+    if status.buttons:
+        for button in ("Power off", "Reset", "Diagnostic interrupt", "Standby"):
+            name = button.lower().replace(" ", "_")
+            # FreeIPMI writes this one name in two ways.
+            title = "Diagnostic Interrupt" if name == "diagnostic_interrupt" else button
+            disabled = getattr(status.buttons, f"{name}_disabled")
+            allowed = getattr(status.buttons, f"{name}_disable_allowed")
+            fields[f"{title} button"] = "disabled" if disabled else "enabled"
+            fields[f"{button} button disable"] = "allowed" if allowed else "unallowed"
+    return fields
+
+
+def compare_bmc(fd: int) -> int:
+    """Print the differences with `bmc-info` and `ipmi-chassis` and return the number of fields that differ."""
+    start = time.monotonic()
+    ours = device_fields(bmc.read_device(fd)) | chassis_fields(bmc.read_chassis(fd))
+    our_time = time.monotonic() - start
+    start = time.monotonic()
+    theirs = run_tool("bmc-info", "--get-device-id") | run_tool("ipmi-chassis", "--get-chassis-status")
+    tool_time = time.monotonic() - start
+    # FreeIPMI adds the name of the manufacturer and a reason to these values.
+    theirs["Manufacturer ID"] = theirs["Manufacturer ID"].rsplit("(", 1)[-1].rstrip(")")
+    theirs["Device Available"] = theirs["Device Available"].split(" ", 1)[0]
+    different = [name for name in sorted(ours.keys() | theirs.keys()) if ours.get(name) != theirs.get(name)]
+    for name in different:
+        print("DIFFERENT", name, ours.get(name), theirs.get(name))
+    print(f"{len(ours)} BMC fields, {len(different)} differ, read {our_time:.3f} s, tools {tool_time:.2f} s")
+    return len(different)
 
 
 def compare_sensors(fd: int) -> int:
@@ -149,7 +257,7 @@ def compare_log(fd: int) -> int:
 
 if __name__ == "__main__":
     with open_bmc() as device:
-        failed = compare_sensors(device)
+        failed = compare_bmc(device) + compare_sensors(device)
         if "--sensors" not in sys.argv:
             failed += compare_log(device)
     sys.exit(1 if failed else 0)
