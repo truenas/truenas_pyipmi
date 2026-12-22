@@ -6,7 +6,7 @@ from pathlib import Path
 
 __all__ = ("NAMES", "Platform", "load")
 
-NAMES = ("f60", "h30", "m30", "r20", "v160")
+NAMES = ("f60", "h30", "m30", "r20", "r30", "r60", "v160")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -61,7 +61,10 @@ def test_read_stops_when_the_records_make_a_loop(storage: FakeStorage) -> None:
         read_raw_records(storage.bmc.fd)
 
 
-@pytest.mark.parametrize(("platform", "count"), [("f60", 80), ("h30", 40), ("m30", 43), ("r20", 42), ("v160", 38)])
+@pytest.mark.parametrize(
+    ("platform", "count"),
+    [("f60", 80), ("h30", 40), ("m30", 43), ("r20", 42), ("r30", 78), ("r60", 42), ("v160", 38)],
+)
 def test_parse_finds_the_sensors_of_each_platform(platform: str, count: int) -> None:
     records = [parse_record(data) for data in platforms.load(platform).sdr]
     assert sum(record is not None for record in records) == count

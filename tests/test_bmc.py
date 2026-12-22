@@ -41,6 +41,8 @@ def test_read_device(bmc: FakeBmc) -> None:
         ("f60", "11.99", 9237, 257, True),
         ("h30", "6.00", 10876, 7247, False),
         ("r20", "1.71", 10876, 2398, False),
+        ("r30", "1.02", 2623, 4243, True),
+        ("r60", "95.01", 15370, 4163, True),
         ("v160", "89.01", 15370, 4165, True),
     ],
 )
@@ -73,22 +75,29 @@ def test_support_bits(bit: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "policy", "event", "disable_allowed"),
+    ("name", "policy", "event", "identify", "disable_allowed"),
     [
-        ("f60", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, True),
-        ("h30", RestorePolicy.PREVIOUS_STATE, PowerEvent(0), None),
-        ("m30", RestorePolicy.POWER_ON, PowerEvent(0), None),
-        ("r20", RestorePolicy.POWER_ON, PowerEvent(0), None),
-        ("v160", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, False),
+        ("f60", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, IdentifyState.OFF, True),
+        ("h30", RestorePolicy.PREVIOUS_STATE, PowerEvent(0), IdentifyState.OFF, None),
+        ("m30", RestorePolicy.POWER_ON, PowerEvent(0), IdentifyState.OFF, None),
+        ("r20", RestorePolicy.POWER_ON, PowerEvent(0), IdentifyState.OFF, None),
+        ("r30", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, IdentifyState.OFF, True),
+        ("r60", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, IdentifyState.ON, False),
+        ("v160", RestorePolicy.POWER_ON, PowerEvent.AC_FAILED, IdentifyState.OFF, False),
     ],
 )
 def test_read_chassis(
-    bmc: FakeBmc, name: str, policy: RestorePolicy, event: PowerEvent, disable_allowed: bool | None
+    bmc: FakeBmc,
+    name: str,
+    policy: RestorePolicy,
+    event: PowerEvent,
+    identify: IdentifyState,
+    disable_allowed: bool | None,
 ) -> None:
     bmc.replies[(0x00, 0x01, b"")] = b"\0" + platforms.load(name).chassis
     status = read_chassis(bmc.fd)
     assert (status.power_on, status.restore_policy, status.last_power_event) == (True, policy, event)
-    assert status.identify == IdentifyState.OFF
+    assert status.identify == identify
     assert (status.buttons and status.buttons.reset_disable_allowed) == disable_allowed
 
 

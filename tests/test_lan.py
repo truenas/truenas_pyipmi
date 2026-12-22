@@ -41,7 +41,10 @@ def lan(bmc: FakeBmc, monkeypatch: pytest.MonkeyPatch) -> FakeLan:
     return FakeLan(bmc, platforms.load("m30").lan)
 
 
-@pytest.mark.parametrize(("name", "channels"), [("f60", (1, 8)), ("h30", (1,)), ("m30", (1,)), ("v160", (1,))])
+@pytest.mark.parametrize(
+    ("name", "channels"),
+    [("f60", (1, 8)), ("h30", (1,)), ("m30", (1,)), ("r30", (1, 7, 8)), ("r60", (1,)), ("v160", (1,))],
+)
 def test_read_channels(bmc: FakeBmc, name: str, channels: tuple[int, ...]) -> None:
     for number, reply in enumerate(platforms.load(name).channels):
         bmc.replies[(0x06, 0x42, bytes([number]))] = reply
