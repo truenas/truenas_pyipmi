@@ -2,5 +2,9 @@ truenas-pyipmi (0.1.0-0~truenas+1) unstable; urgency=medium
 
   * Add the transport module, which sends a request to the local BMC and
     returns its reply.
+  * Add the sdr package, which reads the sensor data records.
+  * Add the events package, which has the text of the event codes.
+  * Add the sel package, which reads, refreshes, decodes and clears the
+    system event log.
 
  -- caleb <yocalebo@gmail.com>  Mon, 21 Dec 2026 00:00:00 +0000

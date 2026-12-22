@@ -40,6 +40,7 @@ truenas_pyipmi/
     constants.py
     errors.py
     transport.py
+    timestamps.py        the clock of the BMC
     sdr/
         __init__.py
         records.py       SensorRecord and the parser of the record bytes
@@ -51,6 +52,7 @@ truenas_pyipmi/
         generic.py       event text that is the same for each sensor type
         specific.py      event text that depends on the sensor type
         data.py          text for the two extra data bytes of an event
+        text.py          event text from the two tables
     sel/
         __init__.py
         records.py       SelInfo, SelRecord and the parser of the record bytes
@@ -98,13 +100,16 @@ same time, because one thread could then take the reply of the other. Each threa
 | `read_allocation(fd)` | `SelAllocation` with the number and the size of the allocation units |
 | `read_records(fd, start=0)` | Iterator of `SelRecord` from the record ID `start` to the end of the log |
 | `refresh_records(fd, records)` | `tuple[SelRecord, ...]` that brings an earlier result up to date |
-| `decode_record(record, sensor_records)` | `SelEvent` with the time, the sensor name, the type, the direction and the text |
+| `decode_record(record, sensor_records)` | `SelEvent` with the time, the sensor, the direction, the text and the codes of the event |
 | `clear_log(fd)` | `None` |
 
 A BMC sends the log one record at a time, so a full read of a large log can take more than half a minute.
-`refresh_records` first asks the BMC if the log changed. It returns the same tuple when nothing changed, and it reads
-only the new records when the log grew. It reads the full log again when the log was cleared or when the last known
+`refresh_records` first reads the last known record and the first record. It returns the same tuple when nothing
+changed, and it reads only the new records when the log grew. It reads the full log again when the log was cleared or when the last known
 record is gone.
+
+`SelEvent` has the codes of the sensor type, the event type and the offset. Compare events with these codes and not
+with the texts, because the texts can change.
 
 A BMC can write a record before its clock is set, so the order of the records comes from the log and not from the
 times.
@@ -209,8 +214,7 @@ pytest
 ```
 
 The tests replay recorded replies and need no BMC. `tests/hardware/compare_freeipmi.py` runs as root on a real system
-with FreeIPMI. It compares the log and the sensors with the output of `ipmi-sel` and `ipmi-sensors`, and it only sends
-read commands to the BMC.
+with FreeIPMI. It compares the log with the output of `ipmi-sel`, and it only sends read commands to the BMC.
 
 ## License
 
