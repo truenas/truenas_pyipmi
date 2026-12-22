@@ -162,28 +162,6 @@ network of the BMC, and the function waits for this for at most the same time.
 `lan.set_password` raises `ValueError` for a password that is empty, has more than 20 characters or has characters that
 are not printable ASCII. No error of the library contains the password.
 
-### Fields that middleware needs
-
-The public API of middleware must keep the keys that it returns now. Middleware makes these keys from the dataclasses,
-so the dataclasses must have the data for each of them.
-
-| Method | Keys |
-|--------|------|
-| `ipmi.sel.elist` | `id`, `date`, `time`, `name`, `type`, `event_direction`, `event` |
-| `ipmi.sel.info` | `sel_version`, `number_of_log_entries`, `free_space_remaining`, `recent_addition_timestamp`, `recent_erase_timestamp`, `get_sel_allocation_information_command`, `reserve_sel_command`, `partial_add_sel_entry_command`, `delete_sel_command`, `events_dropped_due_to_lack_of_space`, `number_of_possible_allocation_units`, `allocation_unit_size`, `number_of_free_allocation_units`, `largest_free_block`, `maximum_record_size` |
-| `ipmi.sensors.query` | `id`, `name`, `type`, `state`, `reading`, `units`, `lower-non-recoverable`, `lower-critical`, `lower-non-critical`, `upper-non-critical`, `upper-critical`, `upper-non-recoverable`, `event` |
-| `ipmi.chassis.info` | `system_power`, `power_overload`, `interlock`, `power_fault`, `power_control_fault`, `power_restore_policy`, `last_power_event`, `chassis_intrusion`, `front_panel_lockout`, `drive_fault`, `cooling/fan_fault`, `chassis_identify_state`. When the BMC reports the front panel buttons, also `power_off_button`, `reset_button`, `diagnostic_interrupt_button`, `standby_button`, `power_off_button_disable`, `reset_button_disable`, `diagnostic_interrupt_button_disable`, `standby_button_disable` |
-| `ipmi.lan.query` | `channel`, `id`, `ip_address_source`, `ip_address`, `mac_address`, `subnet_mask`, `default_gateway_ip_address`, `default_gateway_mac_address`, `backup_gateway_ip_address`, `backup_gateway_mac_address`, `vlan_id`, `vlan_id_enable`, `vlan_priority` |
-| `ipmi.mc.info` | `firmware_revision` and the other keys that `bmc-info --get-device-id` gives |
-
-The text of a value can differ from the text of FreeIPMI, except for the values that other code compares or parses:
-
-- The web UI parses `date` and `time` as `Feb-03-2022` and `17:53:21`.
-- The web UI compares `chassis_identify_state` with `off`, and `ip_address_source` with `use_dhcp`.
-- The alerts of middleware compare `type`, `event_direction`, `event` and `state` with fixed text, such as
-  `Power Supply`, `Assertion Event`, `Presence detected` and `Nominal`. Change the alerts in the same release when this
-  text changes.
-
 ### Errors
 
 | Error | Meaning |
