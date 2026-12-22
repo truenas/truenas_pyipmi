@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import ctypes
 import fcntl
 import os
@@ -17,6 +17,7 @@ class FakeBmc:
     def __init__(self) -> None:
         self.fd, self.write_fd = os.pipe()
         self.replies: dict[tuple[int, int, bytes], bytes] = {}
+        self.handler: Callable[[int, int, bytes], bytes] | None = None
         self.requests: list[tuple[int, int, bytes]] = []
         self.addresses: list[tuple[int, int, int]] = []
         self.queue: list[tuple[int, int, bytes]] = []
@@ -34,7 +35,10 @@ class FakeBmc:
             message = argument.msg
             data = ctypes.string_at(message.data, message.data_len) if message.data_len else b""
             self.requests.append((message.netfn, message.cmd, data))
-            if (reply := self.replies.get(self.requests[-1])) is not None:
+            reply = self.replies.get(self.requests[-1])
+            if reply is None and self.handler:
+                reply = self.handler(*self.requests[-1])
+            if reply is not None:
                 self.add_message(IPMI_RESPONSE_RECV_TYPE, argument.msgid, reply)
         else:
             assert number == IPMICTL_RECEIVE_MSG_TRUNC
