@@ -4,9 +4,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+from truenas_pyipmi.events.codes import EventType
 from truenas_pyipmi.events.data import data2_text, data3_text
-from truenas_pyipmi.events.generic import GENERIC_EVENTS, SEVERITY_EVENT_TYPE, THRESHOLD_EVENT_TYPE
-from truenas_pyipmi.events.specific import SPECIFIC_EVENT_TYPE
+from truenas_pyipmi.events.generic import GENERIC_EVENTS
 from truenas_pyipmi.events.text import event_text
 from truenas_pyipmi.events.types import sensor_type_text
 from truenas_pyipmi.sdr.records import SensorRecord
@@ -69,7 +69,7 @@ def details(sensor_type: int, event_type: int, data: bytes, sensor: SensorRecord
     offset, use2, use3 = data[0] & 0x0F, data[0] >> 6, data[0] >> 4 & 3
     data2, data3 = data[1], data[2]
     text2 = text3 = None
-    if event_type == THRESHOLD_EVENT_TYPE:
+    if event_type == EventType.THRESHOLD:
         # FFh is a valid reading here, because the two top bits tell if the byte is used.
         text2 = analog_text("Sensor reading", data2, sensor) if use2 == 1 else None
         text3 = analog_text("Threshold", data3, sensor) if use3 == 1 else None
@@ -79,19 +79,19 @@ def details(sensor_type: int, event_type: int, data: bytes, sensor: SensorRecord
     if use2 == 2 and data2 != UNSPECIFIED_BYTE:
         text2 = f"OEM data 2 {data2:#04x}"
     elif use2 == 3 and data2 != UNSPECIFIED_BYTE:
-        text2 = data2_text(sensor_type, offset, data2) if event_type == SPECIFIC_EVENT_TYPE else None
+        text2 = data2_text(sensor_type, offset, data2) if event_type == EventType.SENSOR_SPECIFIC else None
         text2 = text2 or f"Event data 2 {data2:#04x}"
     if use3 == 2 and data3 != UNSPECIFIED_BYTE:
         text3 = f"OEM data 3 {data3:#04x}"
     elif use3 == 3 and data3 != UNSPECIFIED_BYTE:
-        text3 = data3_text(sensor_type, offset, data2, data3) if event_type == SPECIFIC_EVENT_TYPE else None
+        text3 = data3_text(sensor_type, offset, data2, data3) if event_type == EventType.SENSOR_SPECIFIC else None
         text3 = text3 or f"Event data 3 {data3:#04x}"
     return tuple(text for text in (text2, text3) if text)
 
 
 def analog_text(label: str, raw: int, sensor: SensorRecord | None) -> str:
     value = None
-    if sensor and sensor.conversion and sensor.event_type == THRESHOLD_EVENT_TYPE:
+    if sensor and sensor.conversion and sensor.event_type == EventType.THRESHOLD:
         value = sensor.conversion.convert(raw)
     if sensor is None or value is None:
         return f"{label} {raw:#04x}"
@@ -102,6 +102,6 @@ def previous_state_text(sensor_type: int, event_type: int, data2: int) -> str | 
     texts = []
     if (state := data2 & 0x0F) != 0x0F:
         texts.append(f"Previous state {event_text(sensor_type, event_type, state) or f'{state:#04x}'}")
-    if (severity := data2 >> 4) < len(GENERIC_EVENTS[SEVERITY_EVENT_TYPE]):
-        texts.append(f"Severity {GENERIC_EVENTS[SEVERITY_EVENT_TYPE][severity]}")
+    if (severity := data2 >> 4) < len(GENERIC_EVENTS[EventType.SEVERITY]):
+        texts.append(f"Severity {GENERIC_EVENTS[EventType.SEVERITY][severity]}")
     return ", ".join(texts) or None

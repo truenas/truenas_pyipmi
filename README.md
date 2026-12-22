@@ -25,8 +25,9 @@ network.
 | `truenas_pyipmi.errors` | The errors that the library raises |
 | `truenas_pyipmi.transport` | Open the device and send one request |
 | `truenas_pyipmi.timestamps` | Convert the time of the BMC clock |
+| `truenas_pyipmi.i2c` | Read and write the I2C devices that are behind the BMC |
 | `truenas_pyipmi.sdr` | Sensor data records, which give the name, the type and the conversion factors of each sensor |
-| `truenas_pyipmi.events` | Text for the sensor types and the event codes |
+| `truenas_pyipmi.events` | Names and text for the sensor types and the event codes |
 | `truenas_pyipmi.sel` | Read, refresh, decode and clear the system event log |
 | `truenas_pyipmi.sensors` | Sensor readings, thresholds and states |
 | `truenas_pyipmi.bmc` | BMC identity, chassis status and the identify light |
@@ -42,6 +43,7 @@ truenas_pyipmi/
     errors.py
     transport.py
     timestamps.py        the clock of the BMC
+    i2c.py               registers of the devices on the I2C buses
     sdr/
         __init__.py
         records.py       SensorRecord and the parser of the record bytes
@@ -49,7 +51,8 @@ truenas_pyipmi/
         convert.py       raw byte to value and unit
     events/
         __init__.py
-        types.py         sensor type names
+        codes.py         names of the sensor types, the event types and the offsets of events
+        types.py         text of the sensor types
         generic.py       event text that is the same for each sensor type
         specific.py      event text that depends on the sensor type
         data.py          text for the two extra data bytes of an event
@@ -112,7 +115,20 @@ changed, and it reads only the new records when the log grew. It reads the full 
 when the last known record is gone.
 
 `SelEvent` has the codes of the sensor type, the event type and the offset. Compare events with these codes and not
-with the texts, because the texts can change.
+with the texts, because the texts can change. The `events` package has names for the codes.
+
+```python
+from truenas_pyipmi.events import EventType, PowerSupplyEvent, SensorType
+
+failed = (
+    event.sensor_type == SensorType.POWER_SUPPLY
+    and event.event_type == EventType.SENSOR_SPECIFIC
+    and event.offset == PowerSupplyEvent.FAILURE
+)
+```
+
+The names of the offsets exist for processors, power supplies, power units, memory, firmware, cables, the system itself
+and redundancy.
 
 A BMC can write a record before its clock is set, so the order of the records comes from the log and not from the
 times.
@@ -127,6 +143,7 @@ times.
 
 `SensorReading` has the reading as a `float`, or `None` when the sensor gives no number. It also has the unit, the
 state, the active events and one status bit for each event. The status is `None` when the sensor has no reading at all.
+`reading.has_event(offset)` tells if an event is active. For a sensor with thresholds the offset is a `ThresholdStatus`.
 The sensor records and the thresholds seldom change, so the caller reads them one time and keeps them.
 
 The state is nominal, warning or critical, or `None` when it is not known. A sensor that is past a non-critical
@@ -162,6 +179,18 @@ network of the BMC, and the function waits for this for at most the same time.
 `lan.set_password` raises `ValueError` for a password that is empty, has more than 20 characters or has characters that
 are not printable ASCII. No error of the library contains the password.
 
+### I2C devices
+
+Some boards have devices behind the BMC, such as LED controllers. The addresses are different for each board and are not
+part of the library.
+
+| Function | Result |
+|----------|--------|
+| `i2c.transfer(fd, bus, address, data=b"", *, read_count=0, timeout=10.0)` | `bytes` that the device sent |
+| `i2c.read_register(fd, bus, address, register)` | `int` |
+| `i2c.write_register(fd, bus, address, register, value)` | `None` |
+| `i2c.store_register(fd, bus, address, register, value)` | `None` when the device gives the new value back |
+
 ### Errors
 
 | Error | Meaning |
@@ -195,8 +224,9 @@ with open_bmc() as fd:
 
 ## BMC behavior that the library handles
 
-- A BMC cancels the read of the sensor records of one program when a different program starts one. The library asks for
-  a new reservation and continues.
+- A BMC gives a reservation to only one program at a time, and a read of a sensor record in parts needs one. The library
+  reads each record in one request, which needs no reservation. It reads a record in parts only when the BMC cannot send
+  the entire record.
 - A BMC gives an error for a sensor that is not installed, such as an empty DIMM slot. The library returns a reading
   with no value.
 - A BMC reports 65535 free bytes in the log when it has that many or more.

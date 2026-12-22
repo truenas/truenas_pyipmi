@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from types import MappingProxyType
 
-__all__ = ("ACPI_POWER_STATES", "SPECIFIC_EVENTS", "SPECIFIC_EVENT_TYPE")
-
-SPECIFIC_EVENT_TYPE = 0x6F
+__all__ = ("ACPI_POWER_STATES", "SPECIFIC_EVENTS")
 
 ACPI_POWER_STATES = (
     "S0/G0 working",

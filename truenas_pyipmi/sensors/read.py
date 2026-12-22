@@ -12,7 +12,7 @@ from truenas_pyipmi.constants import (
     NETFN_SENSOR,
 )
 from truenas_pyipmi.errors import CompletionError, ReplyError
-from truenas_pyipmi.events.generic import THRESHOLD_EVENT_TYPE
+from truenas_pyipmi.events.codes import EventType
 from truenas_pyipmi.events.types import sensor_type_text
 from truenas_pyipmi.sdr.records import EVENT_ONLY_RECORD, SensorRecord
 from truenas_pyipmi.sensors.state import State, status_events, status_state
@@ -58,6 +58,10 @@ class SensorReading:
     events: tuple[str, ...]
     error: int | None
 
+    def has_event(self, offset: int) -> bool:
+        """Tell if an event is active. The offset of a sensor with thresholds is a `ThresholdStatus`."""
+        return self.status is not None and bool(self.status >> offset & 1)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Thresholds:
@@ -99,7 +103,7 @@ def read_sensor(fd: int, record: SensorRecord, sensor_number: int) -> SensorRead
         return make_reading(record, sensor_number)
     # A BMC can leave out the status bytes. The top bit of the last byte is reserved.
     status = int.from_bytes(reply[2:4], "little") & 0x7FFF
-    if record.event_type == THRESHOLD_EVENT_TYPE:
+    if record.event_type == EventType.THRESHOLD:
         status &= 0x3F
     return make_reading(record, sensor_number, raw=reply[0], status=status)
 
@@ -117,7 +121,7 @@ def make_reading(
     if status is not None:
         events = status_events(record.sensor_type, record.event_type, status)
         state = status_state(record.sensor_type, record.event_type, status)
-        if record.conversion and record.event_type == THRESHOLD_EVENT_TYPE:
+        if record.conversion and record.event_type == EventType.THRESHOLD:
             value = record.conversion.convert(raw)
     return SensorReading(
         record_id=record.record_id,
@@ -143,7 +147,7 @@ def read_thresholds(fd: int, sensor_records: Iterable[SensorRecord]) -> dict[int
     """
     thresholds = {}
     for record in sensor_records:
-        if record.event_type != THRESHOLD_EVENT_TYPE or not record.thresholds_readable or not belongs_to_bmc(record):
+        if record.event_type != EventType.THRESHOLD or not record.thresholds_readable or not belongs_to_bmc(record):
             continue
         try:
             reply = send_command(fd, NETFN_SENSOR, CMD_GET_SENSOR_THRESHOLDS, bytes([record.sensor_number]))
