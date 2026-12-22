@@ -11,5 +11,6 @@ truenas-pyipmi (0.1.0-0~truenas+1) unstable; urgency=medium
     and changes the identify light.
   * Add the lan package, which reads and changes the LAN configuration and
     changes the password of a BMC user.
+  * Add the i2c module, which reads and writes the I2C devices of the BMC.
 
  -- caleb <yocalebo@gmail.com>  Mon, 21 Dec 2026 00:00:00 +0000

@@ -7,11 +7,19 @@ import platforms
 import pytest
 
 from truenas_pyipmi.errors import CompletionError, ReplyError
-from truenas_pyipmi.events.generic import GENERIC_EVENTS, THRESHOLD_EVENT_TYPE
+from truenas_pyipmi.events.codes import EventType
+from truenas_pyipmi.events.generic import GENERIC_EVENTS
 from truenas_pyipmi.events.specific import SPECIFIC_EVENTS
 from truenas_pyipmi.sdr import SensorRecord
 from truenas_pyipmi.sdr.records import parse_record
-from truenas_pyipmi.sensors import SensorReading, State, Thresholds, read_sensors, read_thresholds
+from truenas_pyipmi.sensors import (
+    SensorReading,
+    State,
+    Thresholds,
+    ThresholdStatus,
+    read_sensors,
+    read_thresholds,
+)
 from truenas_pyipmi.sensors.state import GENERIC_STATES, SPECIFIC_STATES, status_events, status_state
 
 
@@ -35,6 +43,19 @@ def test_read_threshold_sensor(bmc: FakeBmc) -> None:
     reading = read(bmc, fan, b"\0\x03\xc0\xc3")
     assert (reading.value, reading.state) == (300, State.CRITICAL)
     assert reading.events == ("At or below lower critical threshold",)
+
+
+def test_has_event(bmc: FakeBmc) -> None:
+    fan = record("FAN1")
+    reading = read(bmc, fan, b"\0\x03\xc0\xc3")
+    assert [bit for bit in ThresholdStatus if reading.has_event(bit)] == [
+        ThresholdStatus.LOWER_NON_CRITICAL,
+        ThresholdStatus.LOWER_CRITICAL,
+    ]
+    reading = read(bmc, fan, b"\0\xff\xc0\xd8")
+    assert not reading.has_event(ThresholdStatus.LOWER_CRITICAL)
+    assert reading.has_event(ThresholdStatus.UPPER_CRITICAL)
+    assert not read(bmc, fan, b"\xcb").has_event(ThresholdStatus.LOWER_CRITICAL)
 
 
 def test_read_discrete_sensor(bmc: FakeBmc) -> None:
@@ -152,8 +173,8 @@ def test_read_thresholds_that_the_bmc_refuses(bmc: FakeBmc) -> None:
     ],
 )
 def test_threshold_status(status: int, state: State, events: tuple[str, ...]) -> None:
-    assert status_state(0x01, THRESHOLD_EVENT_TYPE, status) == state
-    assert status_events(0x01, THRESHOLD_EVENT_TYPE, status) == events
+    assert status_state(0x01, EventType.THRESHOLD, status) == state
+    assert status_events(0x01, EventType.THRESHOLD, status) == events
 
 
 @pytest.mark.parametrize(
@@ -179,7 +200,7 @@ def test_discrete_status(
 
 
 def test_state_tables_have_each_event_table() -> None:
-    assert GENERIC_STATES.keys() == GENERIC_EVENTS.keys() - {THRESHOLD_EVENT_TYPE}
+    assert GENERIC_STATES.keys() == GENERIC_EVENTS.keys() - {EventType.THRESHOLD}
     assert SPECIFIC_STATES.keys() == SPECIFIC_EVENTS.keys()
 
 

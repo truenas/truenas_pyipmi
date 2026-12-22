@@ -36,13 +36,40 @@ def test_read_raises_when_the_bmc_accepts_no_size(storage: FakeStorage) -> None:
         read_raw_records(storage.bmc.fd)
 
 
-def test_read_continues_when_a_different_program_takes_the_reservation(storage: FakeStorage) -> None:
+def test_read_of_entire_records_needs_no_reservation(storage: FakeStorage) -> None:
+    storage.rivals = 1_000_000
+    assert list(read_raw_records(storage.bmc.fd)) == storage.sdr
+    assert {command for _, command, _ in storage.bmc.requests} == {0x23}
+    assert len(storage.bmc.requests) == len(storage.sdr)
+
+
+def test_read_in_parts_when_the_bmc_shortens_an_entire_record(storage: FakeStorage) -> None:
+    storage.shortened = True
+    assert list(read_raw_records(storage.bmc.fd)) == storage.sdr
+
+
+@pytest.fixture
+def delays(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    delays: list[float] = []
+    monkeypatch.setattr("time.sleep", delays.append)
+    return delays
+
+
+def test_read_continues_when_a_different_program_takes_the_reservation(
+    storage: FakeStorage, delays: list[float]
+) -> None:
+    storage.largest_read = 64
     storage.rivals = 45
     assert list(read_raw_records(storage.bmc.fd)) == storage.sdr
     assert storage.rivals == 0
+    # Equal delays would let two programs cancel each other again.
+    assert len(set(delays)) > 1
 
 
-def test_read_stops_when_a_different_program_always_takes_the_reservation(storage: FakeStorage) -> None:
+def test_read_stops_when_a_different_program_always_takes_the_reservation(
+    storage: FakeStorage, delays: list[float]
+) -> None:
+    storage.largest_read = 64
     storage.rivals = 1_000_000
     with pytest.raises(CompletionError) as error:
         read_raw_records(storage.bmc.fd)

@@ -23,6 +23,8 @@ class FakeStorage:
         self.sdr: list[bytes] = []
         self.sel: list[bytes] = []
         self.largest_read = 255
+        # The BMC sends only the first bytes of an entire record and gives no error.
+        self.shortened = False
         self.reservation = 0
         # The number of times that a different program takes the reservation.
         self.rivals = 0
@@ -68,6 +70,8 @@ class FakeStorage:
             return RESERVATION_CANCELED
         if length > self.largest_read:
             return CANNOT_RETURN_BYTES
+        if length == 255 and self.shortened:
+            length = 20
         return b"\0" + self.next_id(self.sdr, index) + self.sdr[index][offset : offset + length]
 
     def get_sel(self, reservation: int, record_id: int, offset: int, length: int) -> bytes:

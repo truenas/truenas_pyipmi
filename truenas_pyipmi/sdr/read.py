@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import random
 import struct
+import time
 
 from truenas_pyipmi.constants import (
     CC_NOT_PRESENT,
@@ -17,14 +19,19 @@ from truenas_pyipmi.transport import send_command
 
 __all__ = (
     "CHUNK_SIZES",
+    "ENTIRE_RECORD",
     "RESERVATION_ATTEMPTS",
+    "RESERVATION_DELAY",
+    "read_in_parts",
     "read_raw_record",
     "read_raw_records",
     "read_records",
     "read_with_reservation",
 )
 
+ENTIRE_RECORD = 0xFF
 RESERVATION_ATTEMPTS = 50
+RESERVATION_DELAY = 0.05
 # A BMC refuses a read that is larger than its buffer, so a read that fails is tried with the next size.
 CHUNK_SIZES = (64, 32, 16)
 
@@ -57,8 +64,25 @@ def read_raw_records(fd: int) -> tuple[bytes, ...]:
 def read_raw_record(fd: int, record_id: int) -> tuple[int, bytes]:
     """Read one record and return the ID of the next record and the bytes of the record.
 
-    A program that starts to read the records cancels the reservation of each other program. The read then starts
-    again with a new reservation.
+    A read of the entire record needs no reservation, so programs that read at the same time do not disturb each other.
+    A BMC that cannot send an entire record gives an error. IPMI 2.0 section 33.12 says to read it in parts then.
+    """
+    request = struct.pack("<HHBB", 0, record_id, 0, ENTIRE_RECORD)
+    try:
+        reply = send_command(fd, NETFN_STORAGE, CMD_GET_SDR, request)
+    except CompletionError:
+        return read_in_parts(fd, record_id)
+    data = reply[2:]
+    if len(data) < HEADER_LENGTH or len(data) != HEADER_LENGTH + data[4]:
+        return read_in_parts(fd, record_id)
+    return int.from_bytes(reply[:2], "little"), data
+
+
+def read_in_parts(fd: int, record_id: int) -> tuple[int, bytes]:
+    """Read one record like `read_raw_record`, but with a reservation and one request for each part.
+
+    A program that asks for a reservation cancels the reservation of each other program. The read then starts again with
+    a new reservation.
     """
     sizes = list(CHUNK_SIZES)
     attempts = 0
@@ -71,6 +95,8 @@ def read_raw_record(fd: int, record_id: int) -> tuple[int, bytes]:
                 attempts += 1
                 if attempts == RESERVATION_ATTEMPTS:
                     raise
+                # Two programs that start again at the same time would cancel each other again.
+                time.sleep(random.uniform(0, RESERVATION_DELAY))
             elif error.code == CC_NOT_PRESENT or len(sizes) == 1:
                 raise
             else:

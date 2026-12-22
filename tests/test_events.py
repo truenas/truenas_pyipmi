@@ -2,9 +2,25 @@ from __future__ import annotations
 
 import pytest
 
-from truenas_pyipmi.events import data2_text, data3_text, event_text, sensor_type_text
+from truenas_pyipmi.events import (
+    CableEvent,
+    EventType,
+    FirmwareEvent,
+    MemoryEvent,
+    PowerSupplyEvent,
+    PowerUnitEvent,
+    ProcessorEvent,
+    RedundancyEvent,
+    SensorType,
+    SystemEvent,
+    data2_text,
+    data3_text,
+    event_text,
+    sensor_type_text,
+)
 from truenas_pyipmi.events.generic import GENERIC_EVENTS
 from truenas_pyipmi.events.specific import SPECIFIC_EVENTS
+from truenas_pyipmi.events.types import SENSOR_TYPES
 
 
 # The last row of each group in IPMI 2.0 tables 42-2 and 42-3. A missing row would move it.
@@ -12,7 +28,14 @@ from truenas_pyipmi.events.specific import SPECIFIC_EVENTS
     ("sensor_type", "event_type", "offset", "text"),
     [
         (0x01, 0x01, 0x0B, "Upper Non-recoverable - going high"),
+        (0x01, 0x02, 0x02, "Transition to Busy"),
+        (0x01, 0x03, 0x01, "State Asserted"),
+        (0x01, 0x04, 0x01, "Predictive Failure asserted"),
+        (0x01, 0x05, 0x01, "Limit Exceeded"),
+        (0x01, 0x06, 0x01, "Performance Lags"),
         (0x01, 0x07, 0x08, "Informational"),
+        (0x01, 0x08, 0x01, "Device Inserted/Device Present"),
+        (0x01, 0x09, 0x01, "Device Enabled"),
         (0x01, 0x0A, 0x08, "Install Error"),
         (0x01, 0x0B, 0x07, "Redundancy Degraded from Non-redundant"),
         (0x05, 0x6F, 0x06, "Fan area intrusion"),
@@ -89,3 +112,58 @@ def test_data_texts_accept_each_byte(sensor_type: int) -> None:
         for value in range(256):
             assert data2_text(sensor_type, offset, value) != ""
             assert data3_text(sensor_type, offset, 1, value) != ""
+
+
+def test_names_of_the_codes_have_the_same_length_as_the_texts() -> None:
+    assert list(SensorType) == list(range(len(SENSOR_TYPES)))
+    assert set(EventType) == GENERIC_EVENTS.keys() | {0x6F}
+    assert list(RedundancyEvent) == list(range(len(GENERIC_EVENTS[EventType.REDUNDANCY])))
+    for sensor_type, offsets in (
+        (SensorType.PROCESSOR, ProcessorEvent),
+        (SensorType.POWER_SUPPLY, PowerSupplyEvent),
+        (SensorType.POWER_UNIT, PowerUnitEvent),
+        (SensorType.MEMORY, MemoryEvent),
+        (SensorType.SYSTEM_FIRMWARE, FirmwareEvent),
+        (SensorType.SYSTEM_EVENT, SystemEvent),
+        (SensorType.CABLE, CableEvent),
+    ):
+        assert list(offsets) == list(range(len(SPECIFIC_EVENTS[sensor_type])))
+
+
+@pytest.mark.parametrize(
+    ("sensor_type", "event_type", "offset", "text"),
+    [
+        (SensorType.PROCESSOR, EventType.SENSOR_SPECIFIC, ProcessorEvent.PRESENCE, "Processor Presence detected"),
+        (SensorType.POWER_SUPPLY, EventType.SENSOR_SPECIFIC, PowerSupplyEvent.PREDICTIVE_FAILURE, "Predictive Failure"),
+        (SensorType.POWER_UNIT, EventType.SENSOR_SPECIFIC, PowerUnitEvent.FAILURE, "Power Unit Failure detected"),
+        (
+            SensorType.MEMORY,
+            EventType.SENSOR_SPECIFIC,
+            MemoryEvent.CORRECTABLE_ERROR_LIMIT,
+            "Correctable memory error logging limit reached",
+        ),
+        (
+            SensorType.SYSTEM_EVENT,
+            EventType.SENSOR_SPECIFIC,
+            SystemEvent.UNDETERMINED_HARDWARE_FAILURE,
+            "Undetermined system hardware failure",
+        ),
+        (SensorType.FAN, EventType.REDUNDANCY, RedundancyEvent.INSUFFICIENT, "Non-redundant: Insufficient Resources"),
+        (SensorType.FAN, EventType.DEVICE_PRESENCE, 1, "Device Inserted/Device Present"),
+    ],
+)
+def test_names_of_the_codes_have_the_correct_text(sensor_type: int, event_type: int, offset: int, text: str) -> None:
+    assert event_text(sensor_type, event_type, offset) == text
+
+
+@pytest.mark.parametrize(
+    ("sensor_type", "text"),
+    [
+        (SensorType.OTHER_UNITS, "Other Units-based Sensor"),
+        (SensorType.CHIP_SET, "Chip Set"),
+        (SensorType.ENTITY_PRESENCE, "Entity Presence"),
+        (SensorType.MANAGEMENT_SUBSYSTEM, "Management Subsystem Health"),
+    ],
+)
+def test_names_of_the_sensor_types_have_the_correct_text(sensor_type: int, text: str) -> None:
+    assert sensor_type_text(sensor_type) == text

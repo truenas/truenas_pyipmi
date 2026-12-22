@@ -3,8 +3,7 @@ from __future__ import annotations
 from enum import IntEnum
 from types import MappingProxyType
 
-from truenas_pyipmi.events.generic import THRESHOLD_EVENT_TYPE
-from truenas_pyipmi.events.specific import SPECIFIC_EVENT_TYPE
+from truenas_pyipmi.events.codes import EventType
 from truenas_pyipmi.events.text import event_text
 
 __all__ = (
@@ -13,6 +12,7 @@ __all__ = (
     "SPECIFIC_STATES",
     "THRESHOLD_STATUS",
     "State",
+    "ThresholdStatus",
     "discrete_events",
     "discrete_state",
     "status_events",
@@ -27,19 +27,30 @@ class State(IntEnum):
     CRITICAL = 2
 
 
+class ThresholdStatus(IntEnum):
+    """The bits of the status of a sensor with thresholds. IPMI 2.0 table 35-15."""
+
+    LOWER_NON_CRITICAL = 0
+    LOWER_CRITICAL = 1
+    LOWER_NON_RECOVERABLE = 2
+    UPPER_NON_CRITICAL = 3
+    UPPER_CRITICAL = 4
+    UPPER_NON_RECOVERABLE = 5
+
+
 OEM_EVENT_TYPES = range(0x70, 0x80)
 
-# IPMI 2.0 table 35-15. The bits of the lower and the upper thresholds, with the worst one first.
+# The lower and the upper thresholds, with the worst one first.
 THRESHOLD_STATUS = (
     (
-        (2, "At or below lower non-recoverable threshold", State.CRITICAL),
-        (1, "At or below lower critical threshold", State.CRITICAL),
-        (0, "At or below lower non-critical threshold", State.WARNING),
+        (ThresholdStatus.LOWER_NON_RECOVERABLE, "At or below lower non-recoverable threshold", State.CRITICAL),
+        (ThresholdStatus.LOWER_CRITICAL, "At or below lower critical threshold", State.CRITICAL),
+        (ThresholdStatus.LOWER_NON_CRITICAL, "At or below lower non-critical threshold", State.WARNING),
     ),
     (
-        (5, "At or above upper non-recoverable threshold", State.CRITICAL),
-        (4, "At or above upper critical threshold", State.CRITICAL),
-        (3, "At or above upper non-critical threshold", State.WARNING),
+        (ThresholdStatus.UPPER_NON_RECOVERABLE, "At or above upper non-recoverable threshold", State.CRITICAL),
+        (ThresholdStatus.UPPER_CRITICAL, "At or above upper critical threshold", State.CRITICAL),
+        (ThresholdStatus.UPPER_NON_CRITICAL, "At or above upper non-critical threshold", State.WARNING),
     ),
 )
 
@@ -108,8 +119,8 @@ def discrete_events(sensor_type: int, event_type: int, status: int) -> list[tupl
 
 
 def discrete_state(sensor_type: int, event_type: int, offset: int) -> State:
-    table = SPECIFIC_STATES if event_type == SPECIFIC_EVENT_TYPE else GENERIC_STATES
-    warning, critical = table.get(sensor_type if event_type == SPECIFIC_EVENT_TYPE else event_type, ((), ()))
+    table = SPECIFIC_STATES if event_type == EventType.SENSOR_SPECIFIC else GENERIC_STATES
+    warning, critical = table.get(sensor_type if event_type == EventType.SENSOR_SPECIFIC else event_type, ((), ()))
     if offset in critical:
         return State.CRITICAL
     return State.WARNING if offset in warning else State.NOMINAL
@@ -117,7 +128,7 @@ def discrete_state(sensor_type: int, event_type: int, offset: int) -> State:
 
 def status_events(sensor_type: int, event_type: int, status: int) -> tuple[str, ...]:
     """Return the texts of the active events of a sensor."""
-    if event_type == THRESHOLD_EVENT_TYPE:
+    if event_type == EventType.THRESHOLD:
         return tuple(text for text, _ in threshold_events(status))
     if event_type in OEM_EVENT_TYPES:
         return (f"OEM state {status:#06x}",) if status else ()
@@ -130,7 +141,7 @@ def status_state(sensor_type: int, event_type: int, status: int) -> State | None
 
     The state is `None` when no known event is bad and the sensor has an event that the specification does not have.
     """
-    if event_type == THRESHOLD_EVENT_TYPE:
+    if event_type == EventType.THRESHOLD:
         return max((state for _, state in threshold_events(status)), default=State.NOMINAL)
     if event_type in OEM_EVENT_TYPES:
         return None
