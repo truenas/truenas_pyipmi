@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from ipaddress import IPv4Address
 
+from truenas_pyipmi.constants import CC_BUSY, CC_TIMEOUT, NOT_READY_CODES
 from truenas_pyipmi.errors import CompletionError
 from truenas_pyipmi.lan.parameters import (
     ARP_CONTROL,
@@ -16,6 +17,7 @@ from truenas_pyipmi.lan.parameters import (
     IP_SOURCE,
     MAC_ADDRESS,
     SUBNET_MASK,
+    VLAN_ENABLED,
     VLAN_ID,
     VLAN_PRIORITY,
     read_parameter,
@@ -29,7 +31,6 @@ __all__ = (
     "ARP_RESPONSES",
     "AUTH_MD2",
     "AUTH_MD5",
-    "VLAN_ENABLED",
     "VLAN_IDS",
     "IpSource",
     "LanConfig",
@@ -47,7 +48,6 @@ AUTH_MD2 = 0x02
 AUTH_MD5 = 0x04
 ARP_GRATUITOUS = 0x01
 ARP_RESPONSES = 0x02
-VLAN_ENABLED = 0x80
 # IEEE 802.1Q reserves 0 and 4095.
 VLAN_IDS = range(1, 4095)
 
@@ -66,7 +66,7 @@ class IpSource(IntEnum):
 class LanConfig:
     """The configuration of a LAN channel.
 
-    A gateway or VLAN field is `None` when the BMC refuses to give it. `ip_source` is `None` when the BMC gives a
+    A gateway or VLAN field is `None` when the BMC does not have it. `ip_source` is `None` when the BMC gives a
     reserved value. The BMC keeps the VLAN ID while the VLAN is disabled.
     """
 
@@ -93,7 +93,9 @@ class StaticAddress:
 def read_optional(fd: int, channel: int, parameter: int, length: int) -> bytes | None:
     try:
         return read_parameter(fd, channel, parameter, length)
-    except CompletionError:
+    except CompletionError as error:
+        if error.code in NOT_READY_CODES:
+            raise
         return None
 
 
@@ -174,9 +176,16 @@ def enable_arp(fd: int, channel: int) -> None:
 
     Each of the two is optional in the specification, so a BMC that refuses one of them is not an error.
     """
+    current = read_optional(fd, channel, ARP_CONTROL, 1)
+    if current is None:
+        return
+    # A BMC can give the old value after a write, so do not read the flags again.
+    flags = current[0]
     for flag in (ARP_RESPONSES, ARP_GRATUITOUS):
         try:
-            current = read_parameter(fd, channel, ARP_CONTROL, 1)[0]
-            write_parameter(fd, channel, ARP_CONTROL, bytes([current | flag]))
-        except CompletionError:
-            continue
+            write_parameter(fd, channel, ARP_CONTROL, bytes([flags | flag]))
+        except CompletionError as error:
+            if error.code in (CC_BUSY, CC_TIMEOUT):
+                raise
+        else:
+            flags |= flag

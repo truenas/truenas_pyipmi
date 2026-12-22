@@ -5,7 +5,9 @@ from contextlib import suppress
 import time
 
 from truenas_pyipmi.constants import (
+    CC_BUSY,
     CC_INVALID_DATA,
+    CC_TIMEOUT,
     CC_UNSPECIFIED,
     CMD_GET_LAN_PARAMETER,
     CMD_SET_LAN_PARAMETER,
@@ -31,8 +33,10 @@ __all__ = (
     "STATIC_SOURCE",
     "STORE_TIMEOUT",
     "SUBNET_MASK",
+    "VLAN_ENABLED",
     "VLAN_ID",
     "VLAN_PRIORITY",
+    "defined_bits",
     "has_value",
     "read_parameter",
     "set_progress",
@@ -61,6 +65,7 @@ BACKUP_GATEWAY_MAC = 15
 VLAN_ID = 20
 VLAN_PRIORITY = 21
 STATIC_SOURCE = 1
+VLAN_ENABLED = 0x80
 
 STORE_TIMEOUT = 40.0
 
@@ -85,8 +90,8 @@ def write_parameter(fd: int, channel: int, parameter: int, data: bytes) -> None:
 
 
 def set_progress(fd: int, channel: int, state: int) -> None:
-    # The state only informs other programs, and a BMC can refuse it.
-    with suppress(CompletionError):
+    # The state only informs other programs, so an error here must not hide the result of the write.
+    with suppress(CompletionError, BmcTimeoutError):
         send_command(fd, NETFN_TRANSPORT, CMD_SET_LAN_PARAMETER, bytes([channel, PROGRESS, state]))
 
 
@@ -107,8 +112,7 @@ def store_parameters(fd: int, channel: int, values: Sequence[tuple[int, bytes]])
 
 def write_until_accepted(fd: int, channel: int, parameter: int, data: bytes) -> None:
     deadline = time.monotonic() + STORE_TIMEOUT
-    # ipmitool also continues after these two codes. It repeats the request after the first and checks the value after
-    # the second.
+    # ipmitool also repeats the request after CC_INVALID_DATA and checks the value after CC_UNSPECIFIED.
     while True:
         try:
             write_parameter(fd, channel, parameter, data)
@@ -116,16 +120,27 @@ def write_until_accepted(fd: int, channel: int, parameter: int, data: bytes) -> 
         except CompletionError as error:
             if error.code == CC_UNSPECIFIED:
                 return
-            if error.code != CC_INVALID_DATA or time.monotonic() >= deadline:
+            if error.code not in (CC_INVALID_DATA, CC_BUSY, CC_TIMEOUT) or time.monotonic() >= deadline:
                 raise
         time.sleep(1)
 
 
+def defined_bits(parameter: int, data: bytes) -> bytes:
+    """Return a value without its reserved bits and without the ID of a VLAN that is off."""
+    if parameter == IP_SOURCE:
+        return bytes([data[0] & 0x0F])
+    if parameter == VLAN_ID:
+        # Table 23-4 says that the ID is 0 when it is not used, so a BMC can clear it.
+        return bytes([data[0], data[1] & 0x8F]) if data[1] & VLAN_ENABLED else b""
+    return data
+
+
 def has_value(fd: int, channel: int, parameter: int, data: bytes) -> bool:
     try:
-        return read_parameter(fd, channel, parameter, len(data)) == data
-    except CompletionError:
+        current = read_parameter(fd, channel, parameter, len(data))
+    except (CompletionError, BmcTimeoutError):
         return False
+    return defined_bits(parameter, current) == defined_bits(parameter, data)
 
 
 def wait_for_value(fd: int, channel: int, parameter: int, data: bytes, deadline: float) -> None:
@@ -141,9 +156,13 @@ def wait_for_network(fd: int, channel: int) -> None:
     An M30 restarts its network after a change of the VLAN and reports zeros for its IP address until this ends. This
     took 4 seconds, and 21 seconds when it also got an address just before.
     """
-    if read_parameter(fd, channel, IP_SOURCE, 1)[0] & 0x0F != STATIC_SOURCE:
-        # A BMC that has no DHCP lease also reports zeros.
-        return
     deadline = time.monotonic() + STORE_TIMEOUT
-    while not any(read_parameter(fd, channel, IP_ADDRESS, 4)) and time.monotonic() < deadline:
+    is_static = False
+    while time.monotonic() < deadline:
+        # A BMC can refuse a read or leave out the reply while it restarts its network.
+        with suppress(CompletionError, BmcTimeoutError):
+            is_static = is_static or read_parameter(fd, channel, IP_SOURCE, 1)[0] & 0x0F == STATIC_SOURCE
+            # A BMC that has no DHCP lease also reports zeros.
+            if not is_static or any(read_parameter(fd, channel, IP_ADDRESS, 4)):
+                return
         time.sleep(1)

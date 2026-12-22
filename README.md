@@ -236,7 +236,11 @@ with open_bmc() as fd:
   The library gives such an event the name of a sensor only when the sensor belongs to the same controller.
 - A BMC can restart its network after a change of the VLAN, and it then reports zeros for its IP address. The library
   waits until this ends before it writes an address.
+- A BMC that is busy or does not answer cannot tell if it has a channel, a LAN value or a threshold. The library raises
+  an error then and does not leave it out of the result.
 - Bit 15 of the state of a sensor is reserved, and some BMCs set it. The library ignores it.
+- The battery sensor of an M30 and an R20 sets bits that have no meaning. The library drops the bits that are not in the
+  record of the sensor and not in the specification.
 
 ## Checks
 

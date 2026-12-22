@@ -17,6 +17,8 @@ class FakeDevice:
         self.refusals: list[int] = []
         self.delay = 0
         self.stores = True
+        # A different device uses the bus until this time.
+        self.busy_end = 0.0
         self.writes = 0
         self.old: list[int] = []
         bmc.handler = self.handle
@@ -27,6 +29,8 @@ class FakeDevice:
         if count:
             return bytes([0, self.old.pop() if self.old else self.registers[register]])
         self.writes += 1
+        if time.monotonic() < self.busy_end:
+            return b"\x81"
         if self.refusals:
             return bytes([self.refusals.pop()])
         self.old = [self.registers[register]] * self.delay
@@ -45,6 +49,7 @@ def device(bmc: FakeBmc, monkeypatch: pytest.MonkeyPatch) -> FakeDevice:
         return now[0]
 
     monkeypatch.setattr(time, "monotonic", monotonic)
+    monkeypatch.setattr(time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
     return FakeDevice(bmc)
 
 
@@ -72,6 +77,12 @@ def test_store_writes_again_after_a_refusal(bmc: FakeBmc, device: FakeDevice) ->
     device.refusals = [0xFF, 0x82]
     store_register(bmc.fd, 7, 0xC0, 0x42, 0x24)
     assert (device.writes, device.registers[0x42]) == (3, 0x24)
+
+
+def test_store_gives_a_busy_bus_time(bmc: FakeBmc, device: FakeDevice) -> None:
+    device.busy_end = time.monotonic() + 0.3
+    store_register(bmc.fd, 7, 0xC0, 0x42, 0x24)
+    assert device.registers[0x42] == 0x24
 
 
 def test_store_stops_after_some_attempts(bmc: FakeBmc, device: FakeDevice) -> None:

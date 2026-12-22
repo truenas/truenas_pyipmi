@@ -45,6 +45,8 @@ class SensorRecord:
     name_letters: bool
     name_offset: int
     thresholds_readable: bool
+    # One bit for each event that a discrete sensor can have as its state.
+    readable_states: int
     unit: str | None
     conversion: Conversion | None
 
@@ -127,6 +129,8 @@ def parse_record(data: bytes) -> SensorRecord | None:
         name_offset=sharing[1] & 0x7F,
         # IPMI 2.0 table 43-1, byte 12. A record of type 03h has no such byte.
         thresholds_readable=record_type != EVENT_ONLY_RECORD and data[11] >> 2 & 3 in (1, 2),
+        # The same two bytes have a different meaning for a sensor with thresholds.
+        readable_states=0 if record_type == EVENT_ONLY_RECORD else int.from_bytes(data[18:20], "little") & 0x7FFF,
         unit=None if record_type == EVENT_ONLY_RECORD else unit_text(data[20], data[21], data[22]),
         conversion=conversion,
     )

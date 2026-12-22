@@ -33,11 +33,7 @@ STATIC_WRITES = [(4, b"\x01"), (3, b"\xc0\x00\x02\x4d"), (6, b"\xff\xff\xff\x00"
 
 
 @pytest.fixture
-def lan(bmc: FakeBmc, monkeypatch: pytest.MonkeyPatch) -> FakeLan:
-    """A BMC with a clock that moves only when the library sleeps."""
-    now = [1000.0]
-    monkeypatch.setattr(time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+def lan(bmc: FakeBmc, clock: None) -> FakeLan:
     return FakeLan(bmc, platforms.load("m30").lan)
 
 
@@ -57,6 +53,15 @@ def test_read_channels_ignores_the_reserved_bit(bmc: FakeBmc) -> None:
     assert read_channels(bmc.fd) == (3,)
     bmc.handler = lambda netfn, command, data: b"\0\x01"
     with pytest.raises(ReplyError):
+        read_channels(bmc.fd)
+
+
+@pytest.mark.parametrize("code", [0x82, 0xC0, 0xC3, 0xD1, 0xD2])
+def test_read_channels_does_not_leave_out_a_channel_when_the_bmc_is_not_ready(bmc: FakeBmc, code: int) -> None:
+    for number, reply in enumerate(platforms.load("f60").channels):
+        bmc.replies[(0x06, 0x42, bytes([number]))] = reply
+    bmc.replies[(0x06, 0x42, b"\x08")] = bytes([code])
+    with pytest.raises(CompletionError):
         read_channels(bmc.fd)
 
 
@@ -99,6 +104,15 @@ def test_read_config_without_the_optional_parameters(bmc: FakeBmc, lan: FakeLan)
     assert (config.default_gateway, config.default_gateway_mac, config.backup_gateway) == (None, None, None)
     assert (config.backup_gateway_mac, config.vlan_id, config.vlan_enabled, config.vlan_priority) == (None,) * 4
     del lan.parameters[3]
+    with pytest.raises(CompletionError):
+        read_config(bmc.fd, 1)
+
+
+@pytest.mark.parametrize("parameter", [12, 13, 14, 15, 20, 21])
+def test_read_config_does_not_leave_out_a_value_when_the_bmc_is_not_ready(
+    bmc: FakeBmc, lan: FakeLan, parameter: int
+) -> None:
+    lan.read_refusals[parameter] = [0xC0]
     with pytest.raises(CompletionError):
         read_config(bmc.fd, 1)
 
@@ -185,6 +199,66 @@ def test_turn_vlan_off_when_the_bmc_has_no_vlan(bmc: FakeBmc, lan: FakeLan) -> N
     assert lan.writes == [(4, b"\x02")]
 
 
+def test_turn_vlan_off_raises_when_the_bmc_is_not_ready(bmc: FakeBmc, lan: FakeLan) -> None:
+    lan.parameters[20] = b"\x64\x80"
+    lan.read_refusals[20] = [0xC0]
+    with pytest.raises(CompletionError):
+        write_config(bmc.fd, 1, None, None)
+    assert lan.writes == []
+
+
+def test_turn_vlan_off_when_the_bmc_clears_the_id(bmc: FakeBmc, lan: FakeLan) -> None:
+    lan.parameters[20] = b"\x64\x80"
+    lan.clears_vlan_id = True
+    write_config(bmc.fd, 1, ADDRESS, None)
+    assert lan.writes == [(20, b"\x64\x00"), *STATIC_WRITES]
+    lan.writes.clear()
+    write_config(bmc.fd, 1, ADDRESS, None)
+    assert lan.writes == []
+
+
+@pytest.mark.parametrize("dropped", [0x01, 0x80])
+def test_write_checks_the_id_and_the_state_of_the_vlan(bmc: FakeBmc, lan: FakeLan, dropped: int) -> None:
+    lan.dropped[20] = dropped
+    with pytest.raises(BmcTimeoutError):
+        write_config(bmc.fd, 1, None, 0x101)
+
+
+def test_write_ignores_reserved_bits(bmc: FakeBmc, lan: FakeLan) -> None:
+    lan.parameters |= {4: b"\xf2", 20: b"\x64\xf0"}
+    write_config(bmc.fd, 1, None, 100)
+    assert lan.writes == []
+
+
+@pytest.mark.parametrize("parameter", [3, 4])
+@pytest.mark.parametrize("code", [0xC0, 0x82, None])
+def test_write_sends_the_address_when_the_bmc_is_not_ready_after_the_vlan(
+    bmc: FakeBmc, lan: FakeLan, parameter: int, code: int | None
+) -> None:
+    lan.read_refusals[parameter] = [code, code]
+    lan.restart_time = 15
+    write_config(bmc.fd, 1, ADDRESS, 100)
+    assert lan.writes == [(20, b"\x64\x80"), *STATIC_WRITES]
+    assert read_config(bmc.fd, 1).ip_address == ADDRESS.ip_address
+
+
+@pytest.mark.parametrize("code", [0xC0, None])
+def test_write_reads_the_value_again_when_the_bmc_is_not_ready(bmc: FakeBmc, lan: FakeLan, code: int | None) -> None:
+    lan.read_refusals[12] = [code, code]
+    write_config(bmc.fd, 1, ADDRESS, None)
+    assert lan.writes == STATIC_WRITES
+
+
+def test_write_continues_when_the_bmc_does_not_reply_to_the_commit(bmc: FakeBmc, lan: FakeLan) -> None:
+    lan.silent_commit = True
+    write_config(bmc.fd, 1, ADDRESS, 100)
+    assert lan.writes == [(20, b"\x64\x80"), *STATIC_WRITES]
+    assert lan.progress == [1, 2, 0] * 5
+    lan.refusals[2] = [0xD4]
+    with pytest.raises(CompletionError):
+        write_auth_types(bmc.fd, 1)
+
+
 @pytest.mark.parametrize("vlan_id", [-1, 0, 4095, 4096])
 def test_write_config_refuses_a_wrong_vlan_before_it_changes_anything(bmc: FakeBmc, lan: FakeLan, vlan_id: int) -> None:
     with pytest.raises(ValueError):
@@ -192,8 +266,9 @@ def test_write_config_refuses_a_wrong_vlan_before_it_changes_anything(bmc: FakeB
     assert bmc.requests == []
 
 
-def test_write_repeats_the_request_while_the_bmc_is_not_ready(bmc: FakeBmc, lan: FakeLan) -> None:
-    lan.refusals[3] = [0xCC, 0xCC]
+@pytest.mark.parametrize("code", [0xCC, 0xC0, 0xC3])
+def test_write_repeats_the_request_while_the_bmc_is_not_ready(bmc: FakeBmc, lan: FakeLan, code: int) -> None:
+    lan.refusals[3] = [code, code]
     write_config(bmc.fd, 1, ADDRESS, None)
     assert [parameter for parameter, _ in lan.writes] == [4, 3, 3, 3, 6, 12]
 
@@ -240,8 +315,10 @@ def test_write_auth_types_does_not_wait_for_a_type_that_the_bmc_drops(bmc: FakeB
     assert len(lan.writes) == 2
 
 
-def test_enable_arp(bmc: FakeBmc, lan: FakeLan) -> None:
+@pytest.mark.parametrize("delay", [0, 1])
+def test_enable_arp(bmc: FakeBmc, lan: FakeLan, delay: int) -> None:
     lan.parameters[10] = b"\x00"
+    lan.delay = delay
     enable_arp(bmc.fd, 1)
     assert lan.writes == [(10, b"\x02"), (10, b"\x03")]
 
@@ -255,6 +332,15 @@ def test_enable_arp_when_the_bmc_refuses_one_or_both(bmc: FakeBmc, lan: FakeLan)
     del lan.pending[10]
     enable_arp(bmc.fd, 1)
     assert len(lan.writes) == 2
+
+
+def test_enable_arp_raises_when_the_bmc_is_not_ready(bmc: FakeBmc, lan: FakeLan) -> None:
+    lan.read_refusals[10] = [0xC0]
+    with pytest.raises(CompletionError):
+        enable_arp(bmc.fd, 1)
+    lan.refusals[10] = [0xC0]
+    with pytest.raises(CompletionError):
+        enable_arp(bmc.fd, 1)
 
 
 @pytest.mark.parametrize(

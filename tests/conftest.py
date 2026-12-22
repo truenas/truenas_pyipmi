@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 import ctypes
 import fcntl
 import os
+import time
 
 import pytest
 
@@ -17,7 +18,8 @@ class FakeBmc:
     def __init__(self) -> None:
         self.fd, self.write_fd = os.pipe()
         self.replies: dict[tuple[int, int, bytes], bytes] = {}
-        self.handler: Callable[[int, int, bytes], bytes] | None = None
+        # The BMC does not reply when this returns `None`.
+        self.handler: Callable[[int, int, bytes], bytes | None] | None = None
         self.requests: list[tuple[int, int, bytes]] = []
         self.addresses: list[tuple[int, int, int]] = []
         self.queue: list[tuple[int, int, bytes]] = []
@@ -49,6 +51,14 @@ class FakeBmc:
             ctypes.memmove(argument.msg.data, data, len(data))
             argument.msg.data_len = len(data)
         return 0
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clock that moves only when the library or a fake BMC sleeps."""
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
 
 
 @pytest.fixture

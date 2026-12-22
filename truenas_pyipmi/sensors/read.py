@@ -5,17 +5,16 @@ from dataclasses import dataclass
 
 from truenas_pyipmi.constants import (
     BMC_ADDRESS,
-    CC_BUSY,
-    CC_TIMEOUT,
     CMD_GET_SENSOR_READING,
     CMD_GET_SENSOR_THRESHOLDS,
     NETFN_SENSOR,
+    NOT_READY_CODES,
 )
 from truenas_pyipmi.errors import CompletionError, ReplyError
 from truenas_pyipmi.events.codes import EventType
 from truenas_pyipmi.events.types import sensor_type_text
 from truenas_pyipmi.sdr.records import EVENT_ONLY_RECORD, SensorRecord
-from truenas_pyipmi.sensors.state import State, status_events, status_state
+from truenas_pyipmi.sensors.state import State, possible_states, status_events, status_state
 from truenas_pyipmi.transport import send_command
 
 __all__ = (
@@ -105,6 +104,8 @@ def read_sensor(fd: int, record: SensorRecord, sensor_number: int) -> SensorRead
     status = int.from_bytes(reply[2:4], "little") & 0x7FFF
     if record.event_type == EventType.THRESHOLD:
         status &= 0x3F
+    else:
+        status &= possible_states(record.sensor_type, record.event_type, record.readable_states)
     return make_reading(record, sensor_number, raw=reply[0], status=status)
 
 
@@ -152,7 +153,7 @@ def read_thresholds(fd: int, sensor_records: Iterable[SensorRecord]) -> dict[int
         try:
             reply = send_command(fd, NETFN_SENSOR, CMD_GET_SENSOR_THRESHOLDS, bytes([record.sensor_number]))
         except CompletionError as error:
-            if error.code in (CC_BUSY, CC_TIMEOUT):
+            if error.code in NOT_READY_CODES:
                 raise
             continue
         thresholds[record.record_id] = parse_thresholds(record, reply)

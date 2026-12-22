@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import struct
+import time
 
 from conftest import FakeBmc
 
@@ -30,6 +31,10 @@ class FakeStorage:
         self.rivals = 0
         self.erase_polls = 2
         self.erasing: int | None = None
+        # The time until the BMC replies to the start of an erase.
+        self.erase_time = 0
+        # The completion codes that the next requests of a command give.
+        self.refusals: dict[int, list[int]] = {}
         bmc.handler = self.handle
 
     def sel_reads(self) -> int:
@@ -37,6 +42,8 @@ class FakeStorage:
 
     def handle(self, netfn: int, command: int, data: bytes) -> bytes:
         assert netfn == 0x0A
+        if codes := self.refusals.get(command):
+            return bytes([codes.pop(0)])
         match command:
             case 0x22 | 0x42:
                 self.reservation += 1
@@ -92,6 +99,7 @@ class FakeStorage:
             assert self.erasing is None
             self.erasing = self.erase_polls
             self.sel = []
+            time.sleep(self.erase_time)
         assert self.erasing is not None
         self.erasing -= 1
         return b"\0\x01" if self.erasing < 0 else b"\0\0"

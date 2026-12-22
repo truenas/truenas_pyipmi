@@ -8,6 +8,7 @@ from truenas_pyipmi.constants import (
     CC_BUSY,
     CC_ERASE_IN_PROGRESS,
     CC_RESERVATION_CANCELED,
+    CC_TIMEOUT,
     CMD_CLEAR_SEL,
     CMD_GET_SEL_ALLOCATION_INFO,
     CMD_GET_SEL_ENTRY,
@@ -97,14 +98,18 @@ def refresh_records(fd: int, records: tuple[SelRecord, ...]) -> tuple[SelRecord,
 def clear_log(fd: int, *, timeout: float = 60.0) -> None:
     """Erase all the records of the log and wait until the BMC completes the erase."""
     deadline = time.monotonic() + timeout
-    reserve_supported = read_info(fd).reserve_supported
+    info: SelInfo | None = None
     action = ERASE_START
     while time.monotonic() < deadline:
         try:
-            reservation = send_command(fd, NETFN_STORAGE, CMD_RESERVE_SEL)[:2] if reserve_supported else b"\0\0"
-            reply = send_command(fd, NETFN_STORAGE, CMD_CLEAR_SEL, reservation + b"CLR" + bytes([action]))
+            info = info or read_info(fd)
+            reservation = send_command(fd, NETFN_STORAGE, CMD_RESERVE_SEL)[:2] if info.reserve_supported else b"\0\0"
+            request = reservation + b"CLR" + bytes([action])
+            # The specification does not say how fast the BMC replies to the start of an erase, so use all the time.
+            remaining = max(deadline - time.monotonic(), 0)
+            reply = send_command(fd, NETFN_STORAGE, CMD_CLEAR_SEL, request, timeout=remaining)
         except CompletionError as error:
-            if error.code not in (CC_RESERVATION_CANCELED, CC_ERASE_IN_PROGRESS):
+            if error.code not in (CC_RESERVATION_CANCELED, CC_ERASE_IN_PROGRESS, CC_BUSY, CC_TIMEOUT):
                 raise
             reply = b""
         else:
