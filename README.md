@@ -69,8 +69,10 @@ truenas_pyipmi/
         device.py
     lan/
         __init__.py
-        config.py
-        user.py
+        channel.py       find the LAN channels and let users log in
+        parameters.py    read and write one LAN parameter
+        config.py        addresses, VLAN, authentication types and ARP
+        user.py          password and state of a BMC user
 tests/
     conftest.py          replays recorded BMC replies
     fixtures/            one directory of recorded replies for each platform
@@ -142,13 +144,23 @@ without a reading.
 | `bmc.read_chassis(fd)` | `ChassisStatus` with the power state, the faults, the identify light and the front panel buttons |
 | `bmc.set_identify(fd, enabled)` | `None` |
 | `lan.read_channels(fd)` | `tuple[int, ...]` |
-| `lan.read_config(fd, channel)` | `LanConfig` |
-| `lan.write_config(fd, channel, config)` | `None` |
+| `lan.read_config(fd, channel)` | `LanConfig` with the addresses, the gateways and the VLAN |
+| `lan.write_config(fd, channel, address, vlan_id)` | `None`. An `address` of `None` turns DHCP on, and a `vlan_id` of `None` turns the VLAN off |
+| `lan.enable_access(fd, channel)` | `None` |
+| `lan.write_auth_types(fd, channel)` | `None` |
+| `lan.enable_arp(fd, channel)` | `None` |
 | `lan.set_password(fd, user_id, password)` | `None` |
 | `lan.enable_user(fd, user_id)` | `None` |
 
 The state of the identify light and the front panel buttons are optional in the specification. The library gives `None`
 when the BMC does not report them.
+
+`lan.write_config` writes the VLAN first and then the address, and it leaves out each of the two that did not change. It
+raises an error when the BMC refuses a value or does not store it in 40 seconds. A change of the VLAN can restart the
+network of the BMC, and the function waits for this for at most the same time.
+
+`lan.set_password` raises `ValueError` for a password that is empty, has more than 20 characters or has characters that
+are not printable ASCII. No error of the library contains the password.
 
 ### Fields that middleware needs
 
@@ -212,6 +224,8 @@ with open_bmc() as fd:
 - A BMC reports 65535 free bytes in the log when it has that many or more.
 - A BMC can overwrite the oldest records of a full log. The number of entries then stays the same when a new record
   arrives.
+- A BMC can restart its network after a change of the VLAN, and it then reports zeros for its IP address. The library
+  waits until this ends before it writes an address.
 - Bit 15 of the state of a sensor is reserved, and some BMCs set it. The library ignores it.
 
 ## Checks
@@ -225,8 +239,8 @@ pytest
 ```
 
 The tests replay recorded replies and need no BMC. `tests/hardware/compare_freeipmi.py` runs as root on a real system
-with FreeIPMI. It compares the BMC identity, the chassis status, the sensors and the log with the output of the
-FreeIPMI tools, and it only sends read commands to the BMC.
+with FreeIPMI. It compares the BMC identity, the chassis status, the LAN configuration, the sensors and the log
+with the output of the FreeIPMI tools, and it only sends read commands to the BMC.
 
 ## License
 
